@@ -92,7 +92,85 @@ function getStressPositionLenient(w){const n=w.normalize('NFD');const c=Array.fr
 function loadRhymeList(){const t=document.getElementById('rhymeInput').value.trim();if(!t){alert('Вставь список рифм');return;}processRhymeText(t);}
 function uploadRhymeFile(){const f=document.createElement('input');f.type='file';f.accept='.txt';f.onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>processRhymeText(ev.target.result);r.readAsText(file,'UTF-8');};f.click();}
 
+/* Отчёт об импорте словаря — на странице и в отдельном окне, чтобы человек видел
+   не «Импортировано!», а сколько слов реально попало в словарь и сохранилось ли это. */
+function importRhymeStatus(msg,isError){
+  const el=document.getElementById('rhymeLoadStatus');
+  if(el){el.style.color=isError?'#ff6b6b':'';el.textContent=msg;}
+  setTimeout(()=>alert(msg),0);
+}
+function importRhymeFailed(msg){
+  const el=document.getElementById('rhymeLoadStatus');
+  if(el){el.style.color='#ff6b6b';el.textContent='❌ Импорт не выполнен: '+msg;}
+  setTimeout(()=>alert('❌ Импорт не выполнен: '+msg),0);
+  return false;
+}
+/* Импорт словаря рифм из файла «Экспорт словаря рифм».
+   Раньше такой файл можно было случайно скормить кнопке «Загрузить рифмы» (список слов):
+   оттуда вытаскивались только русские буквы, а ударения, rhymePart и группы терялись —
+   словарь выглядел загруженным, но весил в разы меньше и рифмы переставали работать. */
+function importRhymeData(parsed){
+  let db=null,groups=null;
+  if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+    if(parsed.rhymeDatabase&&typeof parsed.rhymeDatabase==='object') db=parsed.rhymeDatabase;
+    else if(parsed.words&&typeof parsed.words==='object') db=parsed.words;
+    else db=parsed;
+    if(parsed.rhymeGroups&&typeof parsed.rhymeGroups==='object') groups=parsed.rhymeGroups;
+  }
+  if(!db) return importRhymeFailed('в файле не найден словарь рифм. Нужен файл, сохранённый кнопкой «Экспорт словаря рифм».');
+  const normKey=w=>String(w).normalize('NFC').replace(/\u0301/g,'').toLowerCase().trim();
+  pushDictHistory('Импорт словаря рифм');
+  const before=Object.keys(rhymeDatabase).length;
+  let added=0,updated=0,skipped=0;
+  const gidNew='g_import_'+Date.now();
+  const looseWords=[];
+  for(const raw in db){
+    const key=normKey(raw);
+    const e=db[raw];
+    if(!key||!e||typeof e!=='object'||(e.value===undefined&&!e.rhymePart)){skipped++;continue;}
+    const ex=rhymeDatabase[key];
+    if(ex)updated++;else added++;
+    const groupId=e.groupId||(ex&&ex.groupId)||gidNew;
+    rhymeDatabase[key]={
+      value:(typeof e.value==='number')?e.value:((ex&&typeof ex.value==='number')?ex.value:0),
+      stress:(e.stress!==undefined&&e.stress!==null)?e.stress:((ex&&ex.stress)||null),
+      syllables:(e.syllables!==undefined&&e.syllables!==null)?e.syllables:((ex&&ex.syllables)||null),
+      rhymePart:e.rhymePart||(ex&&ex.rhymePart)||null,
+      groupId:groupId
+    };
+    if(groupId===gidNew&&!ex) looseWords.push(key);
+  }
+  if(!added&&!updated) return importRhymeFailed('в файле нет ни одного слова с рифмами — это не файл «Экспорт словаря рифм». Словарь не изменён.');
+  if(groups){
+    for(const g in groups){
+      const list=groups[g];
+      if(!Array.isArray(list)||!list.length) continue;
+      const clean=list.map(normKey).filter(w=>w&&rhymeDatabase[w]);
+      if(clean.length) rhymeGroups[g]=clean;
+    }
+  }
+  if(looseWords.length) rhymeGroups[gidNew]=looseWords;
+  const saved=saveRhymeDatabase();
+  const total=Object.keys(rhymeDatabase).length;
+  const kb=rhymeStoreSizeKb();
+  updateRhymeDbInfo();
+  updateRhymeSuggestions();
+  updateDictUndoButtons();
+  const head=`📂 Импорт словаря рифм: добавлено ${added}, обновлено ${updated}`+(skipped?`, пропущено ${skipped}`:'')+`. Всего ${total} слов (было ${before}), в браузере ≈ ${kb} КБ. `;
+  importRhymeStatus(head+(saved
+    ? '✅ Сохранено в браузере — после перезагрузки словарь останется.'
+    : '❗ В браузере НЕ сохранилось: не хватает памяти браузера. Слова есть на странице, но после перезагрузки пропадут — сразу нажми «Экспорт словаря рифм» и сохрани файл.'),!saved);
+  return saved;
+}
+
 function processRhymeText(text){
+  const raw=(text||'').trim();
+  if(raw.startsWith('{')||raw.startsWith('[')){
+    /* Это файл словаря (JSON), а не список слов — разбираем его как словарь,
+       а не как текст, иначе теряются ударения, rhymePart и группы. */
+    try{ return importRhymeData(JSON.parse(raw)); }
+    catch(e){ return importRhymeFailed('файл похож на JSON словаря, но не читается: '+e.message); }
+  }
   const cleaned = text.replace(/\([^)]*\)/g, ' ');
   const words = cleaned.match(/[А-Яа-яЁё\u0301]+/g) || [];
   if (!words.length){ alert('Слова не найдены'); return; }
@@ -241,7 +319,7 @@ function checkRhymeStorage(){
 }
 
 function exportRhymeDatabase(){downloadRhymeJson('rhyme_database.json',true);}
-function importRhymeDatabase(){const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{try{const d=JSON.parse(ev.target.result);pushDictHistory('Импорт словаря рифм');if(d.rhymeDatabase)Object.assign(rhymeDatabase,d.rhymeDatabase);if(d.rhymeGroups)Object.assign(rhymeGroups,d.rhymeGroups);saveRhymeDatabase();updateRhymeDbInfo();updateRhymeSuggestions();updateDictUndoButtons();alert('Импортировано!');}catch(e){alert('Ошибка: '+e.message);}};r.readAsText(file);};f.click();}
+function importRhymeDatabase(){const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{try{importRhymeData(JSON.parse(ev.target.result));}catch(err){importRhymeFailed('файл не читается как JSON: '+err.message);}};r.readAsText(file);};f.click();}
 function clearRhymeDatabase(){if(!confirm('Очистить словарь рифм?'))return;pushDictHistory('Очистка словаря рифм');rhymeDatabase={};rhymeGroups={};saveRhymeDatabase();updateRhymeDbInfo();updateRhymeSuggestions();updateDictUndoButtons();document.getElementById('rhymeLoadStatus').textContent='';}
 
 function rebuildRhymeParts(){
