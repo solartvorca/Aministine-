@@ -38,3 +38,35 @@ function switchApp(app){
     if(typeof startNewGame==='function' && !document.querySelector('.letter-btn')) startNewGame();
   }
 }
+
+/* ===== НАДЁЖНОЕ СОХРАНЕНИЕ СЛОВАРЕЙ =====
+   Раньше ошибки записи в localStorage (переполнение ~5 МБ, запрет хранилища,
+   обрыв записи) молча проглатывались: слова появлялись на странице, а после
+   перезагрузки возвращался старый сохранённый словарь. Теперь об ошибке
+   сообщается, а слова сразу скачиваются файлом-копией. */
+let __storageAlertShown = false;
+function storageUsedBytes(){
+  let bytes = 0;
+  try{
+    for (let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i) || '';
+      const v = localStorage.getItem(k) || '';
+      bytes += (k.length + v.length) * 2;
+    }
+  }catch(e){}
+  return bytes;
+}
+function formatStorageKb(bytes){ return Math.max(0, Math.round((bytes || 0) / 1024)); }
+function storageFailureMessage(what){
+  const used = formatStorageKb(storageUsedBytes());
+  return `⚠️ ${what} не сохранил${what === 'рифм' ? '' : 'ся'} в браузере. Сейчас занято ≈ ${used} КБ памяти браузера (лимит около 5000 КБ). Слова на этой странице есть, но после перезагрузки пропадут. Резервная копия скачивается файлом — сохрани её и верни через «Импорт».`;
+}
+function notifyStorageFailure(err, needBytes, what){
+  console.error('Не удалось сохранить', what, err, 'нужно ≈', formatStorageKb(needBytes), 'КБ');
+  window.__storageSaveFailed = true;
+  const msg = storageFailureMessage(what || 'словарь');
+  const st = document.getElementById('rhymeLoadStatus');
+  if (st){ st.textContent = msg; st.style.color = '#ff6b6b'; }
+  if (!__storageAlertShown){ __storageAlertShown = true; alert(msg); }
+  return false;
+}

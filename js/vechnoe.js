@@ -6,10 +6,40 @@ function getEntryValue(e){if(e==null)return 0;if(typeof e==='number')return e;if
 function getEntryMeter(e){if(e&&typeof e==='object'&&e.meter)return e.meter;return null;}
 function calculateWordValueRussian(w){return [...w.toUpperCase()].reduce((s,c)=>s+(letter_values[c]||0),0);}
 function calculateWordValue(w){const k=(w||"").toLowerCase();const e=wordDatabase[k];if(e!==undefined)return getEntryValue(e);return calculateWordValueRussian(w);}
-function saveDatabase(){try{localStorage.setItem('wordDatabase',JSON.stringify(wordDatabase));}catch(e){}}
-function loadDatabase(){try{const s=localStorage.getItem('wordDatabase');if(s){wordDatabase=JSON.parse(s)||{};return;}}catch(e){wordDatabase={};}
-  const fb=["я","есть","не","знаю","кто","зачем","должен","знать","любовь","тишина","радость","свет","душа","бог","смысл","свобода","выбор","сила","тело","путь","мысль","воля","сердце","разум","дух","покой"];
-  fb.forEach(w=>wordDatabase[w]=calculateWordValueRussian(w));saveDatabase();}
+/* Сохраняем с проверкой: если браузер не принял данные (переполнение ~5 МБ),
+   возвращаем предыдущую версию и сообщаем об этом, чтобы слова не терялись молча. */
+function saveDatabase(){
+  const data=JSON.stringify(wordDatabase);
+  let prev=null;
+  try{prev=localStorage.getItem('wordDatabase');}catch(e){prev=null;}
+  try{
+    localStorage.setItem('wordDatabase',data);
+    if(localStorage.getItem('wordDatabase')!==data)throw new Error('запись не подтвердилась');
+    return true;
+  }catch(e){
+    try{ if(prev===null)localStorage.removeItem('wordDatabase');else localStorage.setItem('wordDatabase',prev); }catch(e2){}
+    return notifyStorageFailure(e,data.length*2,'слов');
+  }
+}
+const FALLBACK_WORDS=["я","есть","не","знаю","кто","зачем","должен","знать","любовь","тишина","радость","свет","душа","бог","смысл","свобода","выбор","сила","тело","путь","мысль","воля","сердце","разум","дух","покой"];
+function loadDatabase(){
+  let raw=null;
+  try{raw=localStorage.getItem('wordDatabase');}catch(e){raw=null;}
+  if(raw){
+    try{wordDatabase=JSON.parse(raw)||{};return;}
+    catch(e){
+      /* Не затираем повреждённые данные: копия в резерв, словарь с малым набором */
+      try{localStorage.setItem('wordDatabase_broken_'+Date.now(),raw);}catch(e2){}
+      console.error('Словарь не прочитался:',e);
+      wordDatabase={};
+      FALLBACK_WORDS.forEach(w=>wordDatabase[w]=calculateWordValueRussian(w));
+      setTimeout(()=>alert('Словарь в браузере не прочитался (данные повреждены). Испорченная копия сохранена в памяти браузера, открыт малый набор слов. Если у тебя есть файл словаря — загрузи его через «Импорт».'),0);
+      return;
+    }
+  }
+  FALLBACK_WORDS.forEach(w=>wordDatabase[w]=calculateWordValueRussian(w));
+  saveDatabase();
+}
 function countVowels(w){return (w.toLowerCase().match(/[аеёиоуыэюя]/g)||[]).length;}
 function getStressPosition(w){const c=Array.from(w.normalize('NFD'));const r=/[аеёиоуыэюя]/i;const idx=c.findIndex(x=>x.charCodeAt(0)===0x0301);if(idx===-1)return null;let n=0;for(let i=0;i<idx;i++){if(r.test(c[i]))n++;}return n>0?n:null;}
 function determineMeter(s,syl){if(!syl||syl<=0)return"complex";if(syl===1)return"monosyllabic";if(syl===2)return s===1?"trochee":"iamb";if(syl===3){if(s===1)return"dactyl";if(s===2)return"amphibrach";if(s===3)return"anapest";}return"complex";}

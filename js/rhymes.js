@@ -2,8 +2,59 @@
 
 /* ============ RHYMES ============ */
 let rhymeDatabase={},rhymeGroups={};
-function saveRhymeDatabase(){try{localStorage.setItem('rhymeDatabase',JSON.stringify(rhymeDatabase));localStorage.setItem('rhymeGroups',JSON.stringify(rhymeGroups));}catch(e){}}
-function loadRhymeDatabase(){try{const d=localStorage.getItem('rhymeDatabase');const g=localStorage.getItem('rhymeGroups');if(d)rhymeDatabase=JSON.parse(d)||{};if(g)rhymeGroups=JSON.parse(g)||{};}catch(e){rhymeDatabase={};rhymeGroups={};}}
+let rhymeBackupOffered=false;
+function downloadRhymeJson(filename,notify){
+  try{
+    const d={rhymeDatabase,rhymeGroups,exportedAt:new Date().toISOString()};
+    const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});
+    const u=URL.createObjectURL(b);
+    const a=document.createElement('a');
+    a.href=u;a.download=filename;
+    document.body.appendChild(a);a.click();document.body.removeChild(a);
+    URL.revokeObjectURL(u);
+    if(notify)alert('Экспортировано!');
+    return true;
+  }catch(e){if(notify)alert('Ошибка экспорта: '+e.message);return false;}
+}
+function offerRhymeBackup(){if(rhymeBackupOffered)return;rhymeBackupOffered=true;downloadRhymeJson('rhyme_database_backup_'+new Date().toISOString().slice(0,10)+'.json',false);}
+/* Пишем с проверкой: если браузер не принял данные (переполнение памяти браузера),
+   откатываем файл к предыдущей версии и честно сообщаем — иначе новые слова
+   тихо терялись после перезагрузки страницы. */
+function saveRhymeDatabase(){
+  const rd=JSON.stringify(rhymeDatabase),rg=JSON.stringify(rhymeGroups);
+  let prevD=null,prevG=null;
+  try{prevD=localStorage.getItem('rhymeDatabase');prevG=localStorage.getItem('rhymeGroups');}catch(e){prevD=null;prevG=null;}
+  try{
+    localStorage.setItem('rhymeDatabase',rd);
+    localStorage.setItem('rhymeGroups',rg);
+    if(localStorage.getItem('rhymeDatabase')!==rd||localStorage.getItem('rhymeGroups')!==rg)throw new Error('запись не подтвердилась');
+    window.__storageSaveFailed=false;
+    return true;
+  }catch(e){
+    try{
+      if(prevD===null)localStorage.removeItem('rhymeDatabase');else localStorage.setItem('rhymeDatabase',prevD);
+      if(prevG===null)localStorage.removeItem('rhymeGroups');else localStorage.setItem('rhymeGroups',prevG);
+    }catch(e2){}
+    notifyStorageFailure(e,(rd.length+rg.length)*2,'рифм');
+    offerRhymeBackup();
+    return false;
+  }
+}
+function loadRhymeDatabase(){
+  let d=null,g=null;
+  try{d=localStorage.getItem('rhymeDatabase');g=localStorage.getItem('rhymeGroups');}catch(e){}
+  if(!d&&!g)return;
+  try{
+    if(d)rhymeDatabase=JSON.parse(d)||{};
+    if(g)rhymeGroups=JSON.parse(g)||{};
+  }catch(e){
+    /* Повреждённые данные не затираем, а откладываем копию — вдруг слова ещё можно спасти */
+    try{ if(d)localStorage.setItem('rhymeDatabase_broken_'+Date.now(),d); }catch(e2){}
+    rhymeDatabase={};rhymeGroups={};
+    console.error('Словарь рифм не прочитался:',e);
+    setTimeout(()=>alert('Словарь рифм в браузере не прочитался (данные повреждены). Испорченная копия сохранена в памяти браузера, словарь открыт пустым. Загрузи резервный файл через «Импорт словаря рифм».'),0);
+  }
+}
 
 function getRhymePart(wordWithStress){
   const nfd = wordWithStress.normalize('NFD');
@@ -87,10 +138,16 @@ function processRhymeText(text){
       }
     }
   }
-  saveDatabase();
-  saveRhymeDatabase();
-  document.getElementById('rhymeLoadStatus').textContent =
-    `✅ Загружено ${parsed.length} слов (новых: ${newWords.length}). Всего: ${Object.keys(rhymeDatabase).length} слов, ${Object.keys(rhymeGroups).length} групп.`;
+  const dbOk = saveDatabase();
+  const savedOk = saveRhymeDatabase() && dbOk;
+  const statusEl = document.getElementById('rhymeLoadStatus');
+  if(savedOk){
+    if(statusEl){statusEl.style.color='';}
+    if(statusEl)statusEl.textContent =
+      `✅ Загружено и сохранено в браузере: ${parsed.length} слов (новых: ${newWords.length}). Всего: ${Object.keys(rhymeDatabase).length} слов, ${Object.keys(rhymeGroups).length} групп.`;
+  }else if(statusEl){
+    statusEl.textContent += ` Добавлено в эту страницу: ${parsed.length} слов (новых: ${newWords.length}), всего ${Object.keys(rhymeDatabase).length}. Но в браузере они НЕ сохранились — нажми «Экспорт словаря рифм» и сохрани файл.`;
+  }
   updateRhymeDbInfo();
   updateRhymeSuggestions();
   updateDictUndoButtons();
@@ -160,9 +217,30 @@ function showRhymesForWord(word,label){
 }
 
 function insertRhyme(word){const ta=document.getElementById('rhymeText');const pos=ta.selectionStart;const before=ta.value.substring(0,pos);const after=ta.value.substring(ta.selectionEnd);const sep=(before.length&&!/\s$/.test(before))?' ':'';const sepAfter=(after.length&&!/^\s/.test(after))?' ':'';ta.value=before+sep+word+sepAfter+after;const newPos=pos+sep.length+word.length;ta.focus();ta.selectionStart=ta.selectionEnd=newPos;updateRhymeSuggestions();}
-function updateRhymeDbInfo(){const i=document.getElementById('rhymeDbInfo');if(!i)return;const wc=Object.keys(rhymeDatabase).length;const gc=Object.keys(rhymeGroups).length;i.textContent=`📚 Словарь рифм: ${wc} слов, ${gc} групп`;}
+function rhymeStoreSizeKb(){try{const d=localStorage.getItem('rhymeDatabase')||'';const g=localStorage.getItem('rhymeGroups')||'';return formatStorageKb((d.length+g.length)*2);}catch(e){return 0;}}
+function updateRhymeDbInfo(){const i=document.getElementById('rhymeDbInfo');if(!i)return;const wc=Object.keys(rhymeDatabase).length;const gc=Object.keys(rhymeGroups).length;const kb=rhymeStoreSizeKb();i.textContent=`📚 Словарь рифм: ${wc} слов, ${gc} групп · сохранено в браузере ≈ ${kb} КБ`;}
+/* Проверка: то, что лежит в памяти браузера, совпадает с тем, что сейчас на странице */
+function checkRhymeStorage(){
+  const out=document.getElementById('rhymeLoadStatus');
+  let d=null,g=null;
+  try{d=localStorage.getItem('rhymeDatabase');g=localStorage.getItem('rhymeGroups');}catch(e){}
+  if(d===null&&g===null){
+    if(out){out.style.color='#ff6b6b';out.textContent='❗ В браузере нет сохранённого словаря рифм — после перезагрузки он будет пустым. Нажми «Экспорт словаря рифм» и сохрани файл.';}
+    return;
+  }
+  let savedWords=0,savedGroups=0,broken=false;
+  try{savedWords=Object.keys(JSON.parse(d||'{}')).length;savedGroups=Object.keys(JSON.parse(g||'{}')).length;}catch(e){broken=true;}
+  const memWords=Object.keys(rhymeDatabase).length;
+  const kb=rhymeStoreSizeKb();
+  if(out)out.style.color=broken?'#ff6b6b':'';
+  if(!out)return;
+  if(broken){out.textContent='❗ Сохранённые данные повреждены и не читаются. Загрузи резервный файл через «Импорт словаря рифм».';return;}
+  out.textContent=(savedWords===memWords)
+    ? `✅ Проверка пройдена: в браузере сохранено ${savedWords} слов и ${savedGroups} групп (≈ ${kb} КБ из ~5000 КБ). Совпадает со страницей — слова не потеряются при перезагрузке.`
+    : `❗ В браузере сохранено ${savedWords} слов, а на странице ${memWords} — часть слов не сохранена. Нажми «Загрузить рифмы» ещё раз или сделай «Экспорт словаря рифм».`;
+}
 
-function exportRhymeDatabase(){const d={rhymeDatabase,rhymeGroups,exportedAt:new Date().toISOString()};const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download='rhyme_database.json';document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(u);alert('Экспортировано!');}
+function exportRhymeDatabase(){downloadRhymeJson('rhyme_database.json',true);}
 function importRhymeDatabase(){const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{try{const d=JSON.parse(ev.target.result);pushDictHistory('Импорт словаря рифм');if(d.rhymeDatabase)Object.assign(rhymeDatabase,d.rhymeDatabase);if(d.rhymeGroups)Object.assign(rhymeGroups,d.rhymeGroups);saveRhymeDatabase();updateRhymeDbInfo();updateRhymeSuggestions();updateDictUndoButtons();alert('Импортировано!');}catch(e){alert('Ошибка: '+e.message);}};r.readAsText(file);};f.click();}
 function clearRhymeDatabase(){if(!confirm('Очистить словарь рифм?'))return;pushDictHistory('Очистка словаря рифм');rhymeDatabase={};rhymeGroups={};saveRhymeDatabase();updateRhymeDbInfo();updateRhymeSuggestions();updateDictUndoButtons();document.getElementById('rhymeLoadStatus').textContent='';}
 
@@ -246,9 +324,15 @@ function showRhymePanel(){const p=document.getElementById('rhymeSearchPanel');if
 
 /* ИСТОРИЯ */
 const DICT_HISTORY_MAX=30;
+const DICT_HISTORY_MAX_CHARS=3000000;
 let dictHistory=[];
+let dictHistoryChars=0;
 let dictHistoryBusy=false;
 function snapshotDictionaries(){return{wordDatabase:JSON.parse(JSON.stringify(wordDatabase)),rhymeDatabase:JSON.parse(JSON.stringify(rhymeDatabase)),rhymeGroups:JSON.parse(JSON.stringify(rhymeGroups))};}
-function pushDictHistory(label){if(dictHistoryBusy)return;try{const snap=snapshotDictionaries();dictHistory.push({label,...snap,ts:Date.now()});if(dictHistory.length>DICT_HISTORY_MAX)dictHistory.shift();updateDictUndoButtons();}catch(e){console.error('pushDictHistory:',e);}}
+/* Снимок всего словаря перед каждым действием — тяжёлая штука. На телефоне
+   десятки таких копий переполняли память и вкладка перезагружалась (казалось,
+   что словарь сбросился). Теперь история ограничена и по размеру, а не только
+   по количеству действий. */
+function pushDictHistory(label){if(dictHistoryBusy)return;try{const snap=snapshotDictionaries();let size=0;try{size=JSON.stringify(snap).length;}catch(e){size=0;}if(size>DICT_HISTORY_MAX_CHARS){/* словарь огромный: вторая копия его в памяти только мешает работе */return;}dictHistory.push({label,...snap,ts:Date.now(),_size:size});dictHistoryChars+=size;while(dictHistory.length>DICT_HISTORY_MAX||(dictHistoryChars>DICT_HISTORY_MAX_CHARS&&dictHistory.length>1)){const old=dictHistory.shift();dictHistoryChars-=old&&old._size||0;}updateDictUndoButtons();}catch(e){console.error('pushDictHistory:',e);}}
 function updateDictUndoButtons(){const btns=[document.getElementById('rhymeUndoBtn'),document.getElementById('rhymeUndoBtn2')];const has=dictHistory.length>0;for(const b of btns){if(!b)continue;b.disabled=!has;b.textContent=has?`↩️ Отменить: ${dictHistory[dictHistory.length-1].label} (${dictHistory.length})`:'↩️ Отменить действие со словарём';}}
-function undoDictionaryAction(){if(!dictHistory.length){alert('Нечего отменять.');return;}const last=dictHistory.pop();dictHistoryBusy=true;try{wordDatabase=last.wordDatabase||{};rhymeDatabase=last.rhymeDatabase||{};rhymeGroups=last.rhymeGroups||{};saveDatabase();saveRhymeDatabase();updateRhymeDbInfo();updateInfoAndSuggestions();updateRhymeSuggestions();const status=document.getElementById('rhymeLoadStatus');if(status){status.textContent=`↩️ Отменено: «${last.label}».`;status.style.color='var(--accent)';}}finally{dictHistoryBusy=false;updateDictUndoButtons();}}
+function undoDictionaryAction(){if(!dictHistory.length){alert('Нечего отменять.');return;}const last=dictHistory.pop();dictHistoryChars-=last&&last._size||0;dictHistoryBusy=true;try{wordDatabase=last.wordDatabase||{};rhymeDatabase=last.rhymeDatabase||{};rhymeGroups=last.rhymeGroups||{};saveDatabase();saveRhymeDatabase();updateRhymeDbInfo();updateInfoAndSuggestions();updateRhymeSuggestions();const status=document.getElementById('rhymeLoadStatus');if(status){status.textContent=`↩️ Отменено: «${last.label}».`;status.style.color='var(--accent)';}}finally{dictHistoryBusy=false;updateDictUndoButtons();}}
