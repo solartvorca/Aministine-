@@ -76,7 +76,13 @@ function setMeditation(on, btn){
     b.textContent = meditationMode ? '🧘 Медитация: вкл' : '🧘 Медитация';
   }
   const card = document.getElementById('meditationCard');
-  if (card && !meditationMode) card.classList.remove('show');
+  if (!card) return;
+  if (meditationMode) {
+    /* чтобы включение было заметно сразу — показываем первую надпись */
+    showMeditationPhrase();
+  } else {
+    card.classList.remove('show');
+  }
 }
 
 function toggleMeditation(btn){
