@@ -17,9 +17,21 @@
 
 <!-- Sound panel -->
 <div class="sound-panel" id="soundPanel">
-  <h4>9 Струн Восхождения</h4>
+  <h4 id="soundPanelTitle">9 Струн Восхождения</h4>
+  <div class="sound-modes">
+    <button class="sound-mode-btn active" data-mode="solf" onclick="setSoundMode('solf')">9 Струн</button>
+    <button class="sound-mode-btn" data-mode="notes" onclick="setSoundMode('notes')">9 Нот</button>
+  </div>
+  <div class="sound-octave" id="soundOctaveBar" style="display:none;">
+    <button class="sound-oct-btn" id="soundOctDown" onclick="changeNoteOctave(-1)" aria-label="Октава ниже">◀</button>
+    <div class="sound-oct-info">
+      <span id="soundOctaveValue">Октава 4</span>
+      <span class="sound-oct-note" id="soundOctaveNums"></span>
+    </div>
+    <button class="sound-oct-btn" id="soundOctUp" onclick="changeNoteOctave(1)" aria-label="Октава выше">▶</button>
+  </div>
   <div class="sound-grid" id="soundGrid"></div>
-  <div class="sound-hint">Нажми на частоту — звук будет держаться, пока не отпустишь. Используй для настройки гармонии.</div>
+  <div class="sound-hint" id="soundHint">Нажми на частоту — звук будет держаться, пока не отпустишь. Используй для настройки гармонии.</div>
   <div class="sound-current" id="soundCurrent"></div>
 </div>
 

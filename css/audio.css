@@ -27,6 +27,34 @@ body.light .sound-panel{background:rgba(255,255,255,0.96)}
   font-family:'Cormorant Garamond',Georgia,serif;font-size:15px;color:var(--accent);
   margin-bottom:10px;letter-spacing:1px;text-transform:uppercase;text-align:center;font-weight:600;
 }
+.sound-modes{display:flex;gap:6px;margin-bottom:10px}
+.sound-mode-btn{
+  flex:1;padding:6px 4px;margin:0;border-radius:9px;
+  background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);
+  color:rgba(255,255,255,0.65);font-size:11px;letter-spacing:.4px;cursor:pointer;
+  transition:all .25s;
+}
+body.light .sound-mode-btn{background:rgba(0,0,0,0.04);border-color:rgba(0,0,0,0.12);color:rgba(0,0,0,0.6)}
+.sound-mode-btn.active{
+  background:rgba(138,180,255,0.22);border-color:rgba(138,180,255,0.6);color:#fff;
+  box-shadow:0 0 16px rgba(138,180,255,0.25);
+}
+body.light .sound-mode-btn.active{color:#1a1a2e}
+.sound-octave{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-bottom:10px;padding:4px 6px;border-radius:10px;
+  background:rgba(138,180,255,0.08);border:1px solid rgba(138,180,255,0.22);
+}
+.sound-oct-btn{
+  width:30px;height:30px;padding:0;margin:0;border-radius:50%;
+  background:rgba(138,180,255,0.14);border:1px solid rgba(138,180,255,0.3);
+  color:var(--accent);font-size:12px;line-height:1;cursor:pointer;transition:all .25s;
+}
+.sound-oct-btn:hover:not(:disabled){background:rgba(138,180,255,0.3)}
+.sound-oct-btn:disabled{opacity:.3;cursor:default}
+.sound-oct-info{display:flex;flex-direction:column;align-items:center;line-height:1.25}
+.sound-oct-info #soundOctaveValue{font-size:11px;color:var(--accent);letter-spacing:.4px}
+.sound-oct-note{font-size:9px;color:var(--text-dim)}
 .sound-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .sound-btn{
   aspect-ratio:1;border-radius:50%;padding:0;margin:0;
@@ -44,7 +72,7 @@ body.light .sound-btn{color:rgba(0,0,0,0.6);border-color:rgba(0,0,0,0.12);backgr
   box-shadow:0 0 30px rgba(138,180,255,0.4),inset 0 0 15px rgba(138,180,255,0.15);
   transform:scale(1.1);
 }
-.sound-btn .snd-hz{font-weight:700;font-size:11px;line-height:1.2}
+.sound-btn .snd-hz{font-weight:700;font-size:12px;line-height:1.2}
 .sound-btn .snd-nm{font-size:8px;opacity:.7;margin-top:1px;text-transform:uppercase;letter-spacing:.5px}
 .sound-hint{font-size:11px;color:var(--text-dim);text-align:center;margin-top:10px;line-height:1.4}
 .sound-current{font-size:11px;color:var(--accent);text-align:center;margin-top:6px;min-height:14px}
