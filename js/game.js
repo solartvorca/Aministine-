@@ -106,8 +106,8 @@ let gameErrors = 0;
 
 /* ☀️ Копилка лучиков. Правильный ответ прибавляет, ошибка убирает,
    счёт не уходит в минус и сохраняется в браузере с прошлых дней. */
-const RAYS_FOR_CORRECT = 10;
-const RAYS_FOR_ERROR = 5;
+const RAYS_FOR_CORRECT = 1;
+const RAYS_FOR_ERROR = 1;
 let gameRays = 0;
 
 function updateRaysDisplay(){
