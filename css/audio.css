@@ -1,0 +1,66 @@
+/* ===== SOUND / AUDIO ===== */
+.sound-toggle-fab{
+  position:fixed;bottom:22px;right:22px;z-index:1200;
+  width:58px;height:58px;border-radius:50%;padding:0;margin:0;
+  background:radial-gradient(circle at 30% 30%,rgba(138,180,255,0.35),rgba(138,180,255,0.08));
+  border:1px solid rgba(138,180,255,0.4);color:var(--accent);
+  font-size:24px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 30px rgba(138,180,255,0.25),inset 0 0 20px rgba(138,180,255,0.08);
+  cursor:pointer;transition:all .4s cubic-bezier(0.4,0,0.2,1);backdrop-filter:blur(10px);
+}
+.sound-toggle-fab:hover{transform:scale(1.08);box-shadow:0 0 45px rgba(138,180,255,0.4)}
+.sound-toggle-fab.active{
+  background:radial-gradient(circle at 30% 30%,rgba(138,180,255,0.55),rgba(138,180,255,0.2));
+  box-shadow:0 0 50px rgba(138,180,255,0.5),inset 0 0 25px rgba(138,180,255,0.15);
+}
+.sound-panel{
+  position:fixed;bottom:92px;right:22px;z-index:1199;width:280px;max-width:calc(100vw - 44px);
+  background:rgba(18,18,26,0.94);border:1px solid var(--border-strong);border-radius:16px;
+  padding:14px;backdrop-filter:blur(20px);
+  box-shadow:0 20px 60px rgba(0,0,0,0.6);
+  opacity:0;visibility:hidden;transform:translateY(12px) scale(.96);
+  transition:all .35s cubic-bezier(0.4,0,0.2,1);
+}
+body.light .sound-panel{background:rgba(255,255,255,0.96)}
+.sound-panel.open{opacity:1;visibility:visible;transform:translateY(0) scale(1)}
+.sound-panel h4{
+  font-family:'Cormorant Garamond',Georgia,serif;font-size:15px;color:var(--accent);
+  margin-bottom:10px;letter-spacing:1px;text-transform:uppercase;text-align:center;font-weight:600;
+}
+.sound-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sound-btn{
+  aspect-ratio:1;border-radius:50%;padding:0;margin:0;
+  border:1px solid rgba(255,255,255,0.12);
+  background:radial-gradient(circle at 30% 30%,rgba(255,255,255,0.1),rgba(255,255,255,0.02));
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:rgba(255,255,255,0.7);font-size:10px;letter-spacing:.5px;cursor:pointer;
+  transition:all .4s cubic-bezier(0.4,0,0.2,1);position:relative;overflow:hidden;
+}
+body.light .sound-btn{color:rgba(0,0,0,0.6);border-color:rgba(0,0,0,0.12);background:radial-gradient(circle at 30% 30%,rgba(0,0,0,0.06),rgba(0,0,0,0.02))}
+.sound-btn:hover{transform:scale(1.08);border-color:rgba(138,180,255,0.4);box-shadow:0 0 20px rgba(138,180,255,0.2)}
+.sound-btn.active{
+  background:radial-gradient(circle at 30% 30%,rgba(138,180,255,0.35),rgba(138,180,255,0.1));
+  border-color:rgba(138,180,255,0.6);color:#fff;
+  box-shadow:0 0 30px rgba(138,180,255,0.4),inset 0 0 15px rgba(138,180,255,0.15);
+  transform:scale(1.1);
+}
+.sound-btn .snd-hz{font-weight:700;font-size:11px;line-height:1.2}
+.sound-btn .snd-nm{font-size:8px;opacity:.7;margin-top:1px;text-transform:uppercase;letter-spacing:.5px}
+.sound-hint{font-size:11px;color:var(--text-dim);text-align:center;margin-top:10px;line-height:1.4}
+.sound-current{font-size:11px;color:var(--accent);text-align:center;margin-top:6px;min-height:14px}
+
+/* small sound trigger near labels */
+.sound-trigger{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:26px;height:26px;border-radius:50%;padding:0;margin:0 0 0 6px;
+  background:rgba(138,180,255,0.12);border:1px solid rgba(138,180,255,0.25);
+  color:var(--accent);font-size:13px;cursor:pointer;vertical-align:middle;
+  transition:all .25s;
+}
+.sound-trigger:hover{background:rgba(138,180,255,0.25);box-shadow:0 0 12px rgba(138,180,255,0.3)}
+
+/* visualizer */
+#solfVisualizer{
+  position:fixed;left:0;right:0;bottom:0;height:80px;width:100%;
+  pointer-events:none;opacity:.35;z-index:0;
+}

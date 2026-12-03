@@ -1,0 +1,267 @@
+"use strict";
+
+/* ===== GAME: GUESS THE LETTER ===== */
+const ALPHABET = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ".split("");
+const FEEDBACK_WORDS = ["Великолепно", "Браво", "Гениально", "Восторг", "Совершенно верно", "Абсолютно", "Чудотворно", "Ура"];
+
+/* Цвета как на картинках с Нейро-Кодами */
+const NEURO_COLORS = {
+  1: "#ef6067",
+  2: "#f4d01e",
+  3: "#54b65a",
+  4: "#2fc0b0",
+  5: "#3aa6e0",
+  6: "#8fd39b",
+  7: "#cfcfcf",
+  8: "#f9526f",
+  9: "#8b5cf6"
+};
+
+const NEURO_MAP = {
+  1: ["И", "С", "Э"],
+  2: ["А", "Й", "П", "Т"],
+  3: ["Б", "З", "М", "Ю"],
+  4: ["В", "К", "Ф", "Я"],
+  5: ["Д", "Л", "Х", "Ы"],
+  6: ["Е", "О", "Ц", "Ь"],
+  7: ["Ё", "Н", "Ъ"],
+  8: ["Г", "У", "Ч", "Ш"],
+  9: ["Ж", "Р", "Щ"]
+};
+
+/* Форма каждой буквы — та же, что в таблице на картинках:
+   круг → скруглённый квадрат → треугольник → ромб */
+const NEURO_SHAPE_ORDER = ["circle", "square", "triangle", "diamond"];
+const NEURO_SHAPES = {};
+const NEURO_VALUES = {};
+Object.keys(NEURO_MAP).forEach(function(n){
+  NEURO_MAP[n].forEach(function(letter, i){
+    NEURO_SHAPES[letter] = NEURO_SHAPE_ORDER[i] || "circle";
+    NEURO_VALUES[letter] = Number(n);
+  });
+});
+
+let currentGameNumber = 1;
+let currentGameLetter = "И";
+let gameScore = 0;
+let gameErrors = 0;
+let gameActive = false;
+let breathTimeout = null;
+let autoNextTimeout = null;
+
+function getRandomItem(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+// Функция запуска анимации дыхания
+function startBreathing() {
+  const figure = document.getElementById('gameFigure');
+  if (!figure) return;
+
+  // Отменяем предыдущую анимацию
+  if (breathTimeout) {
+    clearTimeout(breathTimeout);
+    breathTimeout = null;
+  }
+  // Ромб повёрнут на 45°, поэтому поворот сохраняем и во время дыхания
+  const rot = figure.classList.contains('figure-diamond') ? 'rotate(45deg) ' : '';
+  figure.style.transition = 'none';
+  figure.style.transform = rot + 'scale(1)';
+  
+  let inSec = parseFloat(document.getElementById('breathIn').value) || 4;
+  let hold1Sec = parseFloat(document.getElementById('breathHold1').value) || 0;
+  let outSec = parseFloat(document.getElementById('breathOut').value) || 4;
+  let hold2Sec = parseFloat(document.getElementById('breathHold2').value) || 0;
+
+  function breatheCycle() {
+    if (!gameActive) return; // Остановка, если игра неактивна
+
+    // Вдох (расширение)
+    figure.style.transition = `transform ${inSec}s ease-in-out`;
+    figure.style.transform = rot + 'scale(1.4)';
+
+    // Цикл: вдох + задержка + выдох + задержка
+    breathTimeout = setTimeout(() => {
+      // Задержка после вдоха
+      breathTimeout = setTimeout(() => {
+        // Выдох (сужение)
+        figure.style.transition = `transform ${outSec}s ease-in-out`;
+        figure.style.transform = rot + 'scale(1)';
+
+        breathTimeout = setTimeout(() => {
+          // Задержка после выдоха и начало нового цикла
+          breathTimeout = setTimeout(breatheCycle, hold2Sec * 1000);
+        }, outSec * 1000);
+
+      }, hold1Sec * 1000);
+    }, inSec * 1000);
+  }
+
+  breatheCycle();
+}
+
+function startNewGame() {
+  gameActive = true;
+  
+  if (autoNextTimeout) {
+    clearTimeout(autoNextTimeout);
+    autoNextTimeout = null;
+  }
+
+  document.getElementById('gameFeedback').style.animation = 'none';
+  document.getElementById('gameFeedback').offsetHeight; // reflow
+  document.getElementById('gameFeedback').style.animation = 'fadeInOut 2s ease forwards';
+  document.getElementById('gameFeedback').textContent = "";
+
+  // Берём букву, а из неё — число, цвет и форму: так Нейро-Код совпадает с таблицей
+  currentGameLetter = getRandomItem(ALPHABET);
+  currentGameNumber = NEURO_VALUES[currentGameLetter] || 1;
+  const color = NEURO_COLORS[currentGameNumber];
+  const shape = NEURO_SHAPES[currentGameLetter] || 'circle';
+
+  const figure = document.getElementById('gameFigure');
+  const figureNum = document.getElementById('figureNumber');
+  figureNum.textContent = currentGameNumber;
+  // Цифра должна быть видна в каждом раунде
+  figureNum.style.opacity = '1';
+  
+  figure.className = 'figure-shape';
+  figure.style.borderBottomColor = '';
+  figure.style.borderLeftColor = '';
+  figure.style.borderRightColor = '';
+  figure.style.background = '';
+  figure.style.border = '';
+  figure.style.transform = '';
+
+  if (shape === 'circle') {
+    figure.classList.add('figure-circle');
+    figure.style.background = color;
+  } else if (shape === 'diamond') {
+    figure.classList.add('figure-diamond');
+    figure.style.background = color;
+  } else if (shape === 'triangle') {
+    figure.classList.add('figure-triangle');
+    figure.style.borderBottomColor = color;
+    figure.style.background = 'transparent';
+  } else {
+    figure.classList.add('figure-square');
+    figure.style.background = color;
+  }
+
+  if (currentGameNumber === 7) {
+    figureNum.style.color = '#333';
+    figureNum.style.textShadow = 'none';
+  } else {
+    figureNum.style.color = '#fff';
+    figureNum.style.textShadow = '0 2px 10px rgba(0,0,0,0.4)';
+  }
+
+  const grid = document.getElementById('lettersGrid');
+  grid.innerHTML = '';
+  ALPHABET.forEach(letter => {
+    const btn = document.createElement('button');
+    btn.className = 'letter-btn';
+    btn.textContent = letter;
+    btn.onclick = () => handleLetterClick(letter, btn);
+    grid.appendChild(btn);
+  });
+
+  // Запускаем дыхание
+  startBreathing();
+}
+
+function handleLetterClick(letter, btn) {
+  if (!gameActive) return;
+
+  const isCorrect = (letter === currentGameLetter);
+
+  if (isCorrect) {
+    gameActive = false; // Блокируем дальнейшие клики
+    
+    // Цифра остаётся на фигуре — ответ виден и после угадывания
+    document.getElementById('figureNumber').style.opacity = '1';
+    
+    document.querySelectorAll('.letter-btn').forEach(b => { 
+      if(b !== btn) b.disabled = true; 
+      b.classList.remove('hint-glow');
+    });
+    
+    btn.classList.add('correct');
+    gameScore++;
+    document.getElementById('gameScore').textContent = gameScore;
+    
+    playSumTone(528);
+
+    const fb = document.getElementById('gameFeedback');
+    fb.textContent = getRandomItem(FEEDBACK_WORDS);
+    fb.style.animation = 'none';
+    fb.offsetHeight;
+    fb.style.animation = 'fadeInOut 2s ease forwards';
+
+    // Автоматический переход к следующей игре
+    autoNextTimeout = setTimeout(() => {
+      startNewGame();
+    }, 1500);
+
+  } else {
+    btn.classList.add('wrong');
+    btn.disabled = true;
+    gameErrors++;
+    document.getElementById('gameErrors').textContent = gameErrors;
+    playSumTone(174); 
+  }
+}
+
+function showHint() {
+  if (!gameActive) return;
+  const randomLetter = currentGameLetter;
+  
+  document.querySelectorAll('.letter-btn').forEach(b => {
+    if(b.textContent === randomLetter && !b.disabled) {
+      b.classList.add('hint-glow');
+      // Подсветим на 2 секунды
+      setTimeout(() => b.classList.remove('hint-glow'), 2000);
+    }
+  });
+}
+
+/* Таблица Нейро-Кодов — подсказка-ответ по картинкам */
+function buildNeuroTable() {
+  const grid = document.getElementById('neuroTableGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (let n = 1; n <= 9; n++) {
+    NEURO_MAP[n].forEach(letter => {
+      const color = NEURO_COLORS[n];
+      const shape = NEURO_SHAPES[letter] || 'circle';
+
+      const card = document.createElement('div');
+      card.className = 'neuro-card';
+
+      const letterEl = document.createElement('div');
+      letterEl.className = 'neuro-card-letter';
+      letterEl.textContent = letter;
+
+      const fig = document.createElement('div');
+      fig.className = 'neuro-fig neuro-fig-' + shape + (n === 7 ? ' neuro-fig-dark' : '');
+      if (shape === 'triangle') {
+        fig.style.borderBottomColor = color;
+      } else {
+        fig.style.background = color;
+      }
+
+      const num = document.createElement('span');
+      num.textContent = n;
+      fig.appendChild(num);
+
+      card.appendChild(letterEl);
+      card.appendChild(fig);
+      grid.appendChild(card);
+    });
+  }
+}
+
+function toggleNeuroTable(btn) {
+  const panel = document.getElementById('neuroTablePanel');
+  if (!panel) return;
+  const open = panel.classList.toggle('open');
+  if (btn) btn.textContent = open ? '📖 Скрыть таблицу' : '📖 Таблица Нейро-Кодов';
+}
