@@ -58,8 +58,7 @@ function storageUsedBytes(){
 }
 function formatStorageKb(bytes){ return Math.max(0, Math.round((bytes || 0) / 1024)); }
 function storageFailureMessage(what){
-  const used = formatStorageKb(storageUsedBytes());
-  return `⚠️ ${what} не сохранил${what === 'рифм' ? '' : 'ся'} в браузере. Сейчас занято ≈ ${used} КБ памяти браузера (лимит около 5000 КБ). Слова на этой странице есть, но после перезагрузки пропадут. Резервная копия скачивается файлом — сохрани её и верни через «Импорт».`;
+  return `⚠️ ${what} не сохранил${what === 'рифм' ? '' : 'ся'} в памяти браузера. Слова на этой странице есть, но после перезагрузки пропадут. Резервная копия скачивается файлом — сохрани её и верни через «Импорт».`;
 }
 function notifyStorageFailure(err, needBytes, what){
   console.error('Не удалось сохранить', what, err, 'нужно ≈', formatStorageKb(needBytes), 'КБ');

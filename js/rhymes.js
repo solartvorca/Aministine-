@@ -22,27 +22,18 @@ function offerRhymeBackup(){if(rhymeBackupOffered)return;rhymeBackupOffered=true
    тихо терялись после перезагрузки страницы. */
 function saveRhymeDatabase(){
   const rd=JSON.stringify(rhymeDatabase),rg=JSON.stringify(rhymeGroups);
-  let prevD=null,prevG=null;
-  try{prevD=localStorage.getItem('rhymeDatabase');prevG=localStorage.getItem('rhymeGroups');}catch(e){prevD=null;prevG=null;}
-  try{
-    localStorage.setItem('rhymeDatabase',rd);
-    localStorage.setItem('rhymeGroups',rg);
-    if(localStorage.getItem('rhymeDatabase')!==rd||localStorage.getItem('rhymeGroups')!==rg)throw new Error('запись не подтвердилась');
+  return dictWriteMany({rhymeDatabase:rd,rhymeGroups:rg}).then(()=>{
     window.__storageSaveFailed=false;
     return true;
-  }catch(e){
-    try{
-      if(prevD===null)localStorage.removeItem('rhymeDatabase');else localStorage.setItem('rhymeDatabase',prevD);
-      if(prevG===null)localStorage.removeItem('rhymeGroups');else localStorage.setItem('rhymeGroups',prevG);
-    }catch(e2){}
+  }).catch(e=>{
     notifyStorageFailure(e,(rd.length+rg.length)*2,'рифм');
     offerRhymeBackup();
     return false;
-  }
+  });
 }
-function loadRhymeDatabase(){
+async function loadRhymeDatabase(){
   let d=null,g=null;
-  try{d=localStorage.getItem('rhymeDatabase');g=localStorage.getItem('rhymeGroups');}catch(e){}
+  try{d=await dictRead('rhymeDatabase');g=await dictRead('rhymeGroups');}catch(e){}
   if(!d&&!g)return;
   try{
     if(d)rhymeDatabase=JSON.parse(d)||{};
@@ -109,7 +100,7 @@ function importRhymeFailed(msg){
    Раньше такой файл можно было случайно скормить кнопке «Загрузить рифмы» (список слов):
    оттуда вытаскивались только русские буквы, а ударения, rhymePart и группы терялись —
    словарь выглядел загруженным, но весил в разы меньше и рифмы переставали работать. */
-function importRhymeData(parsed){
+async function importRhymeData(parsed){
   let db=null,groups=null;
   if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
     if(parsed.rhymeDatabase&&typeof parsed.rhymeDatabase==='object') db=parsed.rhymeDatabase;
@@ -150,7 +141,7 @@ function importRhymeData(parsed){
     }
   }
   if(looseWords.length) rhymeGroups[gidNew]=looseWords;
-  const saved=saveRhymeDatabase();
+  const saved=await saveRhymeDatabase();
   const total=Object.keys(rhymeDatabase).length;
   const kb=rhymeStoreSizeKb();
   updateRhymeDbInfo();
@@ -163,7 +154,7 @@ function importRhymeData(parsed){
   return saved;
 }
 
-function processRhymeText(text){
+async function processRhymeText(text){
   const raw=(text||'').trim();
   if(raw.startsWith('{')||raw.startsWith('[')){
     /* Это файл словаря (JSON), а не список слов — разбираем его как словарь,
@@ -216,8 +207,8 @@ function processRhymeText(text){
       }
     }
   }
-  const dbOk = saveDatabase();
-  const savedOk = saveRhymeDatabase() && dbOk;
+  const dbOk = await saveDatabase();
+  const savedOk = (await saveRhymeDatabase()) && dbOk;
   const statusEl = document.getElementById('rhymeLoadStatus');
   if(savedOk){
     if(statusEl){statusEl.style.color='';}
@@ -295,13 +286,13 @@ function showRhymesForWord(word,label){
 }
 
 function insertRhyme(word){const ta=document.getElementById('rhymeText');const pos=ta.selectionStart;const before=ta.value.substring(0,pos);const after=ta.value.substring(ta.selectionEnd);const sep=(before.length&&!/\s$/.test(before))?' ':'';const sepAfter=(after.length&&!/^\s/.test(after))?' ':'';ta.value=before+sep+word+sepAfter+after;const newPos=pos+sep.length+word.length;ta.focus();ta.selectionStart=ta.selectionEnd=newPos;updateRhymeSuggestions();}
-function rhymeStoreSizeKb(){try{const d=localStorage.getItem('rhymeDatabase')||'';const g=localStorage.getItem('rhymeGroups')||'';return formatStorageKb((d.length+g.length)*2);}catch(e){return 0;}}
-function updateRhymeDbInfo(){const i=document.getElementById('rhymeDbInfo');if(!i)return;const wc=Object.keys(rhymeDatabase).length;const gc=Object.keys(rhymeGroups).length;const kb=rhymeStoreSizeKb();i.textContent=`📚 Словарь рифм: ${wc} слов, ${gc} групп · сохранено в браузере ≈ ${kb} КБ`;}
+function rhymeStoreSizeKb(){try{return formatStorageKb((JSON.stringify(rhymeDatabase).length+JSON.stringify(rhymeGroups).length)*2);}catch(e){return 0;}}
+function updateRhymeDbInfo(){const i=document.getElementById('rhymeDbInfo');if(!i)return;const wc=Object.keys(rhymeDatabase).length;const gc=Object.keys(rhymeGroups).length;const kb=rhymeStoreSizeKb();i.textContent=`📚 Словарь рифм: ${wc} слов, ${gc} групп · в памяти браузера ≈ ${kb} КБ`;}
 /* Проверка: то, что лежит в памяти браузера, совпадает с тем, что сейчас на странице */
-function checkRhymeStorage(){
+async function checkRhymeStorage(){
   const out=document.getElementById('rhymeLoadStatus');
   let d=null,g=null;
-  try{d=localStorage.getItem('rhymeDatabase');g=localStorage.getItem('rhymeGroups');}catch(e){}
+  try{d=await dictRead('rhymeDatabase');g=await dictRead('rhymeGroups');}catch(e){}
   if(d===null&&g===null){
     if(out){out.style.color='#ff6b6b';out.textContent='❗ В браузере нет сохранённого словаря рифм — после перезагрузки он будет пустым. Нажми «Экспорт словаря рифм» и сохрани файл.';}
     return;
@@ -314,12 +305,12 @@ function checkRhymeStorage(){
   if(!out)return;
   if(broken){out.textContent='❗ Сохранённые данные повреждены и не читаются. Загрузи резервный файл через «Импорт словаря рифм».';return;}
   out.textContent=(savedWords===memWords)
-    ? `✅ Проверка пройдена: в браузере сохранено ${savedWords} слов и ${savedGroups} групп (≈ ${kb} КБ из ~5000 КБ). Совпадает со страницей — слова не потеряются при перезагрузке.`
-    : `❗ В браузере сохранено ${savedWords} слов, а на странице ${memWords} — часть слов не сохранена. Нажми «Загрузить рифмы» ещё раз или сделай «Экспорт словаря рифм».`;
+    ? `✅ Проверка пройдена: в ${dictStoreLabel()} сохранено ${savedWords} слов и ${savedGroups} групп (≈ ${kb} КБ). Совпадает со страницей — слова не потеряются при перезагрузке.`
+    : `❗ В ${dictStoreLabel()} сохранено ${savedWords} слов, а на странице ${memWords} — часть слов не сохранена. Нажми «Загрузить рифмы» ещё раз или сделай «Экспорт словаря рифм».`;
 }
 
 function exportRhymeDatabase(){downloadRhymeJson('rhyme_database.json',true);}
-function importRhymeDatabase(){const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>{try{importRhymeData(JSON.parse(ev.target.result));}catch(err){importRhymeFailed('файл не читается как JSON: '+err.message);}};r.readAsText(file);};f.click();}
+function importRhymeDatabase(){const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=async ev=>{try{await importRhymeData(JSON.parse(ev.target.result));}catch(err){importRhymeFailed('файл не читается как JSON: '+err.message);}};r.readAsText(file);};f.click();}
 function clearRhymeDatabase(){if(!confirm('Очистить словарь рифм?'))return;pushDictHistory('Очистка словаря рифм');rhymeDatabase={};rhymeGroups={};saveRhymeDatabase();updateRhymeDbInfo();updateRhymeSuggestions();updateDictUndoButtons();document.getElementById('rhymeLoadStatus').textContent='';}
 
 function rebuildRhymeParts(){

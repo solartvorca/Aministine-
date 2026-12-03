@@ -1,9 +1,11 @@
 "use strict";
 
 /* INIT */
-(function init(){
+(async function init(){
   try{
-    loadDatabase();
+    try{ await dictMigrateFromSmallStore(); }catch(e){ console.warn('Перенос словарей в большое хранилище:', e); }
+    requestPersistentStorage();
+    await loadDatabase();
     const dark=LS.get("theme_dark","true")!=="false";
     setNightTheme(dark);
     const am=LS.get("anagram_mode","false")==="true";
@@ -15,7 +17,7 @@
     const sbv=LS.get('base_value',null);
     if(sbv!==null){const b=parseInt(sbv,10);if(!isNaN(b)&&b>=2){baseValue=b;document.getElementById('baseValueInput').value=b;}}
     initCombinator();
-    loadRhymeDatabase();
+    await loadRhymeDatabase();
     const rt=document.getElementById('rhymeThemeSwitch');
     if(rt){rt.checked=document.body.classList.contains('night');rt.addEventListener('change',e=>setNightTheme(e.target.checked));}
     if(LS.get('meditation_mode','0')==='1' && typeof setMeditation==='function') setMeditation(true);

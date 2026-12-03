@@ -6,25 +6,21 @@ function getEntryValue(e){if(e==null)return 0;if(typeof e==='number')return e;if
 function getEntryMeter(e){if(e&&typeof e==='object'&&e.meter)return e.meter;return null;}
 function calculateWordValueRussian(w){return [...w.toUpperCase()].reduce((s,c)=>s+(letter_values[c]||0),0);}
 function calculateWordValue(w){const k=(w||"").toLowerCase();const e=wordDatabase[k];if(e!==undefined)return getEntryValue(e);return calculateWordValueRussian(w);}
-/* Сохраняем с проверкой: если браузер не принял данные (переполнение ~5 МБ),
-   возвращаем предыдущую версию и сообщаем об этом, чтобы слова не терялись молча. */
-function saveDatabase(){
+/* Словарь живёт в большом хранилище браузера (storage.js): туда влезают
+   десятки мегабайт. Запись проверяется чтением, ошибка не глотается молча. */
+async function saveDatabase(){
   const data=JSON.stringify(wordDatabase);
-  let prev=null;
-  try{prev=localStorage.getItem('wordDatabase');}catch(e){prev=null;}
   try{
-    localStorage.setItem('wordDatabase',data);
-    if(localStorage.getItem('wordDatabase')!==data)throw new Error('запись не подтвердилась');
+    await dictWriteMany({wordDatabase:data});
     return true;
   }catch(e){
-    try{ if(prev===null)localStorage.removeItem('wordDatabase');else localStorage.setItem('wordDatabase',prev); }catch(e2){}
     return notifyStorageFailure(e,data.length*2,'слов');
   }
 }
 const FALLBACK_WORDS=["я","есть","не","знаю","кто","зачем","должен","знать","любовь","тишина","радость","свет","душа","бог","смысл","свобода","выбор","сила","тело","путь","мысль","воля","сердце","разум","дух","покой"];
-function loadDatabase(){
+async function loadDatabase(){
   let raw=null;
-  try{raw=localStorage.getItem('wordDatabase');}catch(e){raw=null;}
+  try{raw=await dictRead('wordDatabase');}catch(e){raw=null;}
   if(raw){
     try{wordDatabase=JSON.parse(raw)||{};return;}
     catch(e){
