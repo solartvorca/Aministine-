@@ -103,38 +103,75 @@ let currentGameNumber = 1;
 let currentGameLetter = "И";
 let gameScore = 0;
 let gameErrors = 0;
+
+/* ☀️ Копилка лучиков. Правильный ответ прибавляет, ошибка убирает,
+   счёт не уходит в минус и сохраняется в браузере с прошлых дней. */
+const RAYS_FOR_CORRECT = 10;
+const RAYS_FOR_ERROR = 5;
+let gameRays = 0;
+
+function updateRaysDisplay(){
+  const el = document.getElementById('gameRays');
+  if (el) el.textContent = gameRays;
+}
+
+function changeGameRays(delta){
+  gameRays = Math.max(0, gameRays + delta);
+  LS.set('game_rays', String(gameRays));
+  updateRaysDisplay();
+  const el = document.getElementById('gameRays');
+  if (el){
+    el.classList.remove('rays-flash');
+    void el.offsetWidth;
+    el.classList.add('rays-flash');
+  }
+}
+
+function loadGameRays(){
+  const saved = parseInt(LS.get('game_rays', '0'), 10);
+  gameRays = (isNaN(saved) || saved < 0) ? 0 : saved;
+  updateRaysDisplay();
+}
+
+loadGameRays();
 let gameActive = false;
 let breathTimeout = null;
 let autoNextTimeout = null;
+let breathRunning = false;
 
 function getRandomItem(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
 // Функция запуска анимации дыхания
-function startBreathing() {
+// force=true — перезапустить ритм (например, после смены настроек).
+// Обычный вызов не сбивает дыхание: при смене фигуры ритм продолжается.
+function startBreathing(force) {
   const figure = document.getElementById('gameFigure');
   if (!figure) return;
+  if (breathRunning && !force) return;
 
-  // Отменяем предыдущую анимацию
+  // Отменяем предыдущую анимацию только при настоящем перезапуске
   if (breathTimeout) {
     clearTimeout(breathTimeout);
     breathTimeout = null;
   }
-  // Ромб повёрнут на 45°, поэтому поворот сохраняем и во время дыхания
-  const rot = figure.classList.contains('figure-diamond') ? 'rotate(45deg) ' : '';
+  // Ромб повёрнут на 45°, поэтому поворот берём текущий — фигура могла смениться
+  const rotNow = () => figure.classList.contains('figure-diamond') ? 'rotate(45deg) ' : '';
   figure.style.transition = 'none';
-  figure.style.transform = rot + 'scale(1)';
+  figure.style.transform = rotNow() + 'scale(1)';
   
   let inSec = parseFloat(document.getElementById('breathIn').value) || 4;
   let hold1Sec = parseFloat(document.getElementById('breathHold1').value) || 0;
   let outSec = parseFloat(document.getElementById('breathOut').value) || 4;
   let hold2Sec = parseFloat(document.getElementById('breathHold2').value) || 0;
 
+  breathRunning = true;
+
   function breatheCycle() {
-    if (!gameActive) return; // Остановка, если игра неактивна
+    if (!breathRunning) return; // дыхание выключено — вкладка игры закрыта
 
     // Вдох (расширение)
     figure.style.transition = `transform ${inSec}s ease-in-out`;
-    figure.style.transform = rot + 'scale(1.4)';
+    figure.style.transform = rotNow() + 'scale(1.4)';
 
     // Цикл: вдох + задержка + выдох + задержка
     breathTimeout = setTimeout(() => {
@@ -142,7 +179,7 @@ function startBreathing() {
       breathTimeout = setTimeout(() => {
         // Выдох (сужение)
         figure.style.transition = `transform ${outSec}s ease-in-out`;
-        figure.style.transform = rot + 'scale(1)';
+        figure.style.transform = rotNow() + 'scale(1)';
 
         breathTimeout = setTimeout(() => {
           // Задержка после выдоха и начало нового цикла
@@ -154,6 +191,14 @@ function startBreathing() {
   }
 
   breatheCycle();
+}
+
+function stopBreathing(){
+  breathRunning = false;
+  if (breathTimeout) {
+    clearTimeout(breathTimeout);
+    breathTimeout = null;
+  }
 }
 
 function startNewGame() {
@@ -187,7 +232,7 @@ function startNewGame() {
   figure.style.borderRightColor = '';
   figure.style.background = '';
   figure.style.border = '';
-  figure.style.transform = '';
+  /* transform не сбрасываем: фигура продолжает дышать в том же ритме */
 
   if (shape === 'circle') {
     figure.classList.add('figure-circle');
@@ -246,6 +291,7 @@ function handleLetterClick(letter, btn) {
     btn.classList.add('correct');
     gameScore++;
     document.getElementById('gameScore').textContent = gameScore;
+    changeGameRays(RAYS_FOR_CORRECT);
     
     playSumTone(528);
 
@@ -267,6 +313,7 @@ function handleLetterClick(letter, btn) {
     btn.disabled = true;
     gameErrors++;
     document.getElementById('gameErrors').textContent = gameErrors;
+    changeGameRays(-RAYS_FOR_ERROR);
     playSumTone(174); 
   }
 }

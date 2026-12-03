@@ -49,7 +49,7 @@
         if (saved) el.value = saved;
         el.addEventListener('input', () => {
           localStorage.setItem('breath_' + id, el.value);
-          if (gameActive) startBreathing();
+          if (gameActive) startBreathing(true);
         });
       }
     });

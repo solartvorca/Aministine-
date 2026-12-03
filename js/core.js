@@ -36,6 +36,9 @@ function switchApp(app){
       buildNeuroTable();
     }
     if(typeof startNewGame==='function' && !document.querySelector('.letter-btn')) startNewGame();
+    else if(typeof startBreathing==='function') startBreathing();
+  } else if(typeof stopBreathing==='function'){
+    stopBreathing();
   }
 }
 
