@@ -41,6 +41,58 @@ Object.keys(NEURO_MAP).forEach(function(n){
   });
 });
 
+/* ===== РЕЖИМ МЕДИТАЦИИ ===== */
+const MEDITATION_PHRASES = [
+  "🔔 Я ничто из того на что возможно обратить внимание.",
+  "Что осознаёт этот сон?",
+  "Что есть источник самого внимания?",
+  "Единое космическое сознание квантовый океан разумной любви и доброты",
+  "Чувствуй вибрации",
+  "Чувствуй пульсации",
+  "Чувствуй как воздух касается кожи",
+  "Чувствуй все звуки как тот же голос в голове",
+  "Чувствуй звук тишины",
+  "Чувствуй кончики пальцев и как они вибрируют",
+  "Чувствуй горизонт",
+  "Чувствуй источник света за солнцем",
+  "Улыбайся",
+  "Расслабься",
+  "Расслабь живот",
+  "Не дыши",
+  "Дыхание происходит само",
+  "Чувствуй мысли",
+  "Люби квантово и многомерно",
+  "Осознай любовь и доброту единого космического сознания"
+];
+
+let meditationMode = false;
+
+function setMeditation(on, btn){
+  meditationMode = !!on;
+  LS.set('meditation_mode', meditationMode ? '1' : '0');
+  const b = btn || document.getElementById('meditationToggle');
+  if (b) {
+    b.classList.toggle('active', meditationMode);
+    b.textContent = meditationMode ? '🧘 Медитация: вкл' : '🧘 Медитация';
+  }
+  const card = document.getElementById('meditationCard');
+  if (card && !meditationMode) card.classList.remove('show');
+}
+
+function toggleMeditation(btn){
+  setMeditation(!meditationMode, btn);
+}
+
+/* Показываем одну случайную надпись при каждом правильном ответе */
+function showMeditationPhrase(){
+  const card = document.getElementById('meditationCard');
+  if (!card) return;
+  card.textContent = getRandomItem(MEDITATION_PHRASES);
+  card.classList.remove('show');
+  void card.offsetHeight; // перезапуск анимации появления
+  card.classList.add('show');
+}
+
 let currentGameNumber = 1;
 let currentGameLetter = "И";
 let gameScore = 0;
@@ -171,6 +223,7 @@ function startNewGame() {
 function handleLetterClick(letter, btn) {
   if (!gameActive) return;
 
+
   const isCorrect = (letter === currentGameLetter);
 
   if (isCorrect) {
@@ -191,10 +244,12 @@ function handleLetterClick(letter, btn) {
     playSumTone(528);
 
     const fb = document.getElementById('gameFeedback');
-    fb.textContent = getRandomItem(FEEDBACK_WORDS);
+    fb.textContent = meditationMode ? '🔔' : getRandomItem(FEEDBACK_WORDS);
     fb.style.animation = 'none';
     fb.offsetHeight;
     fb.style.animation = 'fadeInOut 2s ease forwards';
+
+    if (meditationMode) showMeditationPhrase();
 
     // Автоматический переход к следующей игре
     autoNextTimeout = setTimeout(() => {

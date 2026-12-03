@@ -207,6 +207,9 @@
 
       <div class="feedback-msg" id="gameFeedback"></div>
 
+      <!-- Надпись режима медитации -->
+      <div class="meditation-card" id="meditationCard" aria-live="polite"></div>
+
       <div class="letters-grid" id="lettersGrid">
         <!-- Генерируется JS -->
       </div>
@@ -215,6 +218,7 @@
         <button class="btn-primary" onclick="startNewGame()">🔄 Новая игра</button>
         <button class="btn-copy" onclick="showHint()">💡 Подсказка</button>
         <button class="btn-secondary" onclick="toggleNeuroTable(this)">📖 Таблица Нейро-Кодов</button>
+        <button class="btn-meditation" id="meditationToggle" onclick="toggleMeditation(this)">🧘 Медитация</button>
       </div>
 
       <div class="neuro-table-panel" id="neuroTablePanel">

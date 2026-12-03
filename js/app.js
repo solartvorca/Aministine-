@@ -18,6 +18,7 @@
     loadRhymeDatabase();
     const rt=document.getElementById('rhymeThemeSwitch');
     if(rt){rt.checked=document.body.classList.contains('night');rt.addEventListener('change',e=>setNightTheme(e.target.checked));}
+    if(LS.get('meditation_mode','0')==='1' && typeof setMeditation==='function') setMeditation(true);
     const gt=document.getElementById('gameThemeSwitch');
     if(gt){gt.checked=document.body.classList.contains('night');gt.addEventListener('change',e=>setNightTheme(e.target.checked));}
     const ta=document.getElementById('rhymeText');

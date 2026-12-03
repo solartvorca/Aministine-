@@ -186,6 +186,51 @@
   padding: 10px 24px;
 }
 
+/* ===== РЕЖИМ МЕДИТАЦИИ ===== */
+.btn-meditation{
+  background: rgba(60,80,140,0.35);
+  border: 1px solid rgba(138,180,255,0.35);
+  color: var(--text-plain);
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.25s;
+}
+.btn-meditation.active{
+  background: rgba(138,180,255,0.22);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 18px rgba(138,180,255,0.25);
+}
+.meditation-card{
+  display: none;
+  max-width: 620px;
+  width: 100%;
+  text-align: center;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(138,180,255,0.12), rgba(212,175,55,0.08));
+  border: 1px solid rgba(212,175,55,0.3);
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 1.5rem;
+  line-height: 1.35;
+  letter-spacing: 0.5px;
+  color: #ffe9b8;
+  text-shadow: 0 0 24px rgba(255,211,107,0.25);
+}
+.meditation-card.show{
+  display: block;
+  animation: meditationIn 0.9s ease forwards;
+}
+@keyframes meditationIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); filter: blur(4px); }
+  to   { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+@media(max-width:768px){
+  .meditation-card{font-size: 1.2rem; padding: 12px 14px;}
+}
+
 /* ===== ТАБЛИЦА НЕЙРО-КОДОВ ===== */
 .neuro-table-panel{
   display:none;
