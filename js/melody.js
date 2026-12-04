@@ -1146,15 +1146,15 @@ function melOpenHoldPanel(note, x, y) {
 
   const sub = document.createElement('div');
   sub.className = 'mel-hold-sub';
-  sub.textContent = 'Вся мелодия';
+  sub.textContent = 'Ноты после этой — для паузы';
   menu.appendChild(sub);
 
-  [[-1, '⏪ Сдвинуть влево'], [1, '⏩ Сдвинуть вправо']].forEach(function (item) {
+  [[-1, '⏪ Раньше на шаг'], [1, '⏩ Позже на шаг']].forEach(function (item) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'mel-hold-btn';
     btn.textContent = item[1];
-    btn.addEventListener('click', function () { melShiftMelody(item[0]); });
+    btn.addEventListener('click', function () { melShiftAfterNote(note, item[0]); });
     menu.appendChild(btn);
   });
 
@@ -1176,40 +1176,49 @@ function melOpenHoldPanel(note, x, y) {
   melTone(note.midi, 0.35, 0.12);
 }
 
-/* Сдвигаем всю мелодию на один шаг вправо (dir = 1) или влево (dir = -1) */
-function melShiftMelody(dir) {
+/* Сдвигаем на один шаг только ту часть мелодии, что идёт ПОСЛЕ нажатой ноты.
+   Так между нотой и остальным появляется пауза (dir = 1) или она сокращается (dir = -1). */
+function melShiftAfterNote(note, dir) {
   melCloseHoldMenu();
   const st = document.getElementById('melStatus');
-  if (!melMelody.length) {
-    if (st) st.textContent = 'Нот пока нет — поставь хотя бы одну.';
+  if (!note || melMelody.indexOf(note) < 0) return;
+  if (!dir) return;
+  const group = melMelody.filter(function (n) { return n.step > note.step; });
+  if (!group.length) {
+    if (st) st.textContent = 'После этой ноты нот нет — сдвигать нечего.';
     return;
   }
   let minStep = Infinity;
-  let maxStep = -Infinity;
-  melMelody.forEach(function (n) {
+  let maxEnd = -Infinity;
+  group.forEach(function (n) {
     if (n.step < minStep) minStep = n.step;
-    if (n.step > maxStep) maxStep = n.step;
+    const end = n.step + (n.len || 1) - 1;
+    if (end > maxEnd) maxEnd = end;
   });
-  if (dir < 0 && minStep <= 0) {
-    if (st) st.textContent = 'Мелодия уже в самом начале — влево двигать некуда.';
+  /* левее этой границы остальные ноты не пускаем, иначе налезут на нажатую */
+  const limit = note.step + (note.len || 1);
+  if (dir < 0 && minStep - 1 < limit) {
+    if (st) st.textContent = 'Остальные ноты уже вплотную к этой — влево двигать некуда.';
     return;
   }
-  if (dir > 0 && maxStep + dir >= MEL_MAX_STEPS) {
+  if (dir > 0 && maxEnd + 1 >= MEL_MAX_STEPS) {
     if (st) st.textContent = 'Мелодия уже во всю длину (64 такта) — вправо двигать некуда.';
     return;
   }
-  melMelody.forEach(function (n) { n.step += dir; });
+  group.forEach(function (n) { n.step += dir; });
+  maxEnd += dir;
   /* сдвиг вправо удлиняет сетку, чтобы последняя нота осталась видна */
-  if (maxStep + dir >= melSteps) {
-    melSteps = Math.min(MEL_MAX_STEPS, Math.ceil((maxStep + dir + 1) / MEL_BEATS) * MEL_BEATS);
+  if (maxEnd + 1 > melSteps) {
+    melSteps = Math.min(MEL_MAX_STEPS, Math.ceil((maxEnd + 1) / MEL_BEATS) * MEL_BEATS);
   }
   melSaveState();
   melRenderRoll();
   melRenderKaraoke();
   melRenderEditor();
   if (st) {
-    st.textContent = 'Вся мелодия сдвинута на один шаг ' + (dir > 0 ? 'вправо' : 'влево') +
-      '. Можно нажать и держать ноту ещё раз.';
+    st.textContent = dir > 0
+      ? 'Ноты после этой сдвинуты на шаг вправо — между ними и этой нотой появилась пауза.'
+      : 'Ноты после этой сдвинуты на шаг влево — пауза после этой ноты стала короче.';
   }
 }
 
