@@ -14,6 +14,8 @@ const MEL_COL_W = 44;          // ширина шага на экране
 const MEL_ROW_H = 24;          // высота строки нот
 const MEL_TOP_MIDI = 83;       // Си 5-й октавы — верхняя строка
 const MEL_BOTTOM_MIDI = 60;    // До 4-й октавы — нижняя строка по умолчанию
+const MEL_CHORD_BASE = 60;     // аккорды звучат от До 4-й — рядом с мелодией
+const MEL_CHORD_ROW_H = 28;    // высота строки в редакторе аккордов
 /* Нижняя граница сетки: опускается, если в мелодии есть ноты ниже.
    Так загруженный MIDI с низкими нотами тоже видно. */
 let melLowMidi = MEL_BOTTOM_MIDI;
@@ -44,6 +46,9 @@ let melSelected = null;
 let melPlaying = false;
 let melTimer = null;
 let melCurrentStep = -1;
+let melLoop = false;            // повторять выбранные такты
+let melLoopFrom = 0;            // такт начала лупа (с нуля)
+let melLoopTo = 0;              // такт конца лупа (с нуля)
 
 /* ===== СОСТОЯНИЕ ===== */
 
@@ -51,6 +56,7 @@ function melSaveState() {
   LS.set('melody_state_v1', JSON.stringify({
     bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
     melody: melMelody, chords: melChords,
+    loop: melLoop, loopFrom: melLoopFrom, loopTo: melLoopTo,
     text: (document.getElementById('melTextInput') || {}).value || ''
   }));
 }
@@ -72,6 +78,9 @@ function melLoadState() {
           });
         }
         if (typeof s.steps === 'number') melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil(s.steps / 4) * 4));
+        if (typeof s.loop === 'boolean') melLoop = s.loop;
+        if (typeof s.loopFrom === 'number') melLoopFrom = Math.max(0, s.loopFrom | 0);
+        if (typeof s.loopTo === 'number') melLoopTo = Math.max(0, s.loopTo | 0);
         if (Array.isArray(s.chords)) {
           melChords = s.chords.slice(0, MEL_BARS).map(function (c) {
             if (!c) return null;
@@ -89,6 +98,9 @@ function melLoadState() {
   }
   melFitSteps();
   melFitRange();
+  const maxBar = Math.max(1, Math.ceil(melSteps / MEL_BEATS));
+  melLoopFrom = Math.max(0, Math.min(maxBar - 1, melLoopFrom));
+  melLoopTo = Math.max(melLoopFrom, Math.min(maxBar - 1, melLoopTo));
 }
 
 /* Опускаем нижнюю границу сетки, если есть низкие ноты */
@@ -155,7 +167,7 @@ function melChordInfo(chord) {
 /* Аккорд по возрастанию: основной тон, терция, квинта */
 function melChordMidis(info, base) {
   if (!info) return [];
-  const root = (base || 48) + info.pcs[0];
+  const root = (base || MEL_CHORD_BASE) + info.pcs[0];
   let third = (info.pcs[1] - info.pcs[0] + 12) % 12;
   let fifth = (info.pcs[2] - info.pcs[0] + 12) % 12;
   if (!third) third = 4;
@@ -172,6 +184,18 @@ function melInit() {
   melFillSelects();
   melRenderAll();
   melInitDrag();
+  melInitChordDrag();
+  const loopFrom = document.getElementById('melLoopFrom');
+  if (loopFrom) loopFrom.addEventListener('change', function () {
+    const to = document.getElementById('melLoopTo');
+    melSetLoopRange(loopFrom.value, to ? to.value : loopFrom.value);
+  });
+  const loopTo = document.getElementById('melLoopTo');
+  if (loopTo) loopTo.addEventListener('change', function () {
+    const from = document.getElementById('melLoopFrom');
+    melSetLoopRange(from ? from.value : loopTo.value, loopTo.value);
+  });
+  melUpdateLoopUI();
   /* Сразу показываем средний регистр, где обычно пишется мелодия.
      Через задержку — чтобы размеры сетки уже были посчитаны. */
   setTimeout(function () {
@@ -239,10 +263,12 @@ function melRenderAll() {
   melRenderGhost();
   melRenderRoll();
   melRenderKeyboard();
-  melRenderChordGrid();
+  melRenderChordRoll();
+  melRenderChordEditor();
   melRenderKaraoke();
   melRenderEditor();
   melRenderScaleHint();
+  melUpdateLoopUI();
 }
 
 function melShowPage(page) {
@@ -257,7 +283,8 @@ function melShowPage(page) {
   if (tabC) tabC.classList.toggle('active', melPage === 'chords');
   if (melPage === 'chords') {
     melRenderKeyboard();
-    melRenderChordGrid();
+    melRenderChordRoll();
+    melRenderChordEditor();
   } else {
     melRenderGhost();
     melRenderRoll();
@@ -304,6 +331,12 @@ function melRenderRoll() {
   if (!roll) return;
   roll.innerHTML = '';
   const scalePcs = melScalePcs();
+  /* ноты аккордов каждого такта — рисуем их фоном под мелодией */
+  const barTones = [];
+  for (let b = 0; b < Math.ceil(melSteps / MEL_BEATS); b++) {
+    const info = melChordInfo(melChords[b % MEL_BARS]);
+    barTones.push(info ? melChordMidis(info) : []);
+  }
   for (let midi = MEL_TOP_MIDI; midi >= melLowMidi; midi--) {
     const row = document.createElement('div');
     row.className = 'mel-row';
@@ -326,6 +359,12 @@ function melRenderRoll() {
       if (MEL_BLACK_PCS.indexOf(pc) >= 0) cell.classList.add('black-row');
       if (scalePcs.indexOf(pc) >= 0) cell.classList.add('in-scale');
       if (step % MEL_BEATS === 0) cell.classList.add('bar-start');
+      const barIdx = Math.floor(step / MEL_BEATS);
+      if (barTones[barIdx] && barTones[barIdx].indexOf(midi) >= 0) {
+        cell.classList.add('chord-tone');
+        if (step % MEL_BEATS === 0) cell.classList.add('chord-bar-start');
+        if (step % MEL_BEATS === MEL_BEATS - 1) cell.classList.add('chord-bar-end');
+      }
       const note = melNoteAt(step, midi);
       if (note) {
         cell.classList.add('on');
@@ -401,68 +440,309 @@ function melPreviewKey(pc) {
   }, 250);
 }
 
-function melRenderChordGrid() {
-  const grid = document.getElementById('melChordGrid');
-  if (!grid) return;
-  grid.innerHTML = '';
-  const palette = melDiatonicChords();
-  for (let bar = 0; bar < MEL_BARS; bar++) {
-    const block = document.createElement('div');
-    block.className = 'mel-chord-block';
+/* ===== РЕДАКТОР АККОРДОВ: такая же сетка, только ноты крупные ===== */
+let melChordSelected = null;   // такт выбранного аккорда
 
-    const title = document.createElement('div');
-    title.className = 'mel-chord-title';
-    title.textContent = 'Такт ' + (bar + 1);
-    block.appendChild(title);
+/* Ноты аккорда такта в том виде, в каком они звучат */
+function melChordVoicing(bar) {
+  const info = melChordInfo(melChords[bar % MEL_BARS]);
+  return info ? melChordMidis(info) : [];
+}
 
-    const sel = document.createElement('select');
-    sel.className = 'mel-chord-select';
-    const none = document.createElement('option');
-    none.value = '-1';
-    none.textContent = '— нет —';
-    sel.appendChild(none);
+function melRenderChordRoll() {
+  const roll = document.getElementById('melChordRoll');
+  if (!roll) return;
+  roll.innerHTML = '';
+  const barW = MEL_COL_W * MEL_BEATS;
+  const scalePcs = melScalePcs();
 
-    const current = melChords[bar];
-    palette.forEach(function (c) {
-      const info = melChordInfo({ degree: c.degree });
-      const o = document.createElement('option');
-      o.value = String(c.degree);
-      o.textContent = MEL_ROMAN[c.degree] + ' · ' + (info ? info.label : '');
-      sel.appendChild(o);
-    });
-    let absValue = null;
-    if (current && typeof current.degree !== 'number') {
-      const infoAbs = melChordInfo(current);
-      if (infoAbs) {
-        absValue = 'abs';
-        const oa = document.createElement('option');
-        oa.value = 'abs';
-        oa.textContent = 'Из MIDI · ' + infoAbs.label;
-        sel.insertBefore(oa, sel.children[1] || null);
-      }
+  const head = document.getElementById('melChordBars');
+  if (head) {
+    head.innerHTML = '';
+    head.style.paddingLeft = '46px';
+    for (let bar = 0; bar < MEL_BARS; bar++) {
+      const info = melChordInfo(melChords[bar]);
+      const b = document.createElement('div');
+      b.className = 'mel-ghost-block';
+      b.style.width = barW + 'px';
+      b.textContent = 'Такт ' + (bar + 1) + (info ? ' · ' + info.label : '');
+      b.addEventListener('click', function () {
+        melChordSelected = bar;
+        melRenderChordRoll();
+        melRenderChordEditor();
+      });
+      head.appendChild(b);
     }
-    if (!current) sel.value = '-1';
-    else if (typeof current.degree === 'number') sel.value = String(current.degree);
-    else sel.value = absValue || '-1';
-
-    sel.addEventListener('change', function () {
-      if (sel.value === 'abs') return;
-      const v = parseInt(sel.value, 10);
-      melChords[bar] = (v < 0) ? null : { degree: v };
-      melStop();
-      melSaveState();
-      melRenderAll();
-    });
-    block.appendChild(sel);
-
-    const info = melChordInfo(current);
-    const notes = document.createElement('div');
-    notes.className = 'mel-chord-notes';
-    notes.textContent = info ? info.pcs.map(function (pc) { return MEL_NOTE_NAMES[pc]; }).join(' · ') : '';
-    block.appendChild(notes);
-
-    grid.appendChild(block);
   }
+
+  for (let midi = MEL_TOP_MIDI; midi >= melLowMidi; midi--) {
+    const row = document.createElement('div');
+    row.className = 'mel-row';
+    const pc = midi % 12;
+
+    const label = document.createElement('div');
+    label.className = 'mel-row-label';
+    label.textContent = MEL_NOTE_NAMES[pc] + (Math.floor(midi / 12) - 1);
+    if (MEL_BLACK_PCS.indexOf(pc) >= 0) label.classList.add('black');
+    if (scalePcs.indexOf(pc) >= 0) label.classList.add('in-scale');
+    row.appendChild(label);
+
+    const cells = document.createElement('div');
+    cells.className = 'mel-cells';
+    for (let bar = 0; bar < MEL_BARS; bar++) {
+      const cell = document.createElement('div');
+      cell.className = 'mel-chord-cell';
+      cell.style.width = barW + 'px';
+      cell.style.flexBasis = barW + 'px';
+      cell.dataset.bar = String(bar);
+      cell.dataset.midi = String(midi);
+      if (MEL_BLACK_PCS.indexOf(pc) >= 0) cell.classList.add('black-row');
+      if (scalePcs.indexOf(pc) >= 0) cell.classList.add('in-scale');
+      const tones = melChordVoicing(bar);
+      const toneIdx = tones.indexOf(midi);
+      if (toneIdx >= 0) {
+        cell.classList.add('chord-tone');
+        if (toneIdx === 0) cell.classList.add('chord-root');
+        cell.textContent = MEL_NOTE_NAMES[pc] + (Math.floor(midi / 12) - 1);
+      }
+      if (bar === melChordSelected) cell.classList.add('bar-sel');
+      cell.addEventListener('click', function () { melChordCellClick(bar, midi); });
+      cells.appendChild(cell);
+    }
+    row.appendChild(cells);
+    roll.appendChild(row);
+  }
+}
+
+function melRenderChordEditor() {
+  const name = document.getElementById('melChordName');
+  const up = document.getElementById('melChordUp');
+  const down = document.getElementById('melChordDown');
+  const del = document.getElementById('melChordDelete');
+  const has = typeof melChordSelected === 'number' && !!melChordInfo(melChords[melChordSelected]);
+  if (up) up.disabled = !has;
+  if (down) down.disabled = !has;
+  if (del) del.disabled = !has;
+  if (!name) return;
+  if (has) {
+    const info = melChordInfo(melChords[melChordSelected]);
+    name.textContent = 'Такт ' + (melChordSelected + 1) + ': ' + info.label + ' · ' +
+      info.pcs.map(function (pc) { return MEL_NOTE_NAMES[pc]; }).join(' · ');
+  } else {
+    name.textContent = 'Выбери аккорд на сетке';
+  }
+}
+
+/* Округляем основную ноту аккорда до ноты лада — чтобы аккорд
+   не вылетал из тональности при перетаскивании. */
+function melSnapChordRoot(desiredMidi) {
+  const steps = MEL_MODES[melMode].steps;
+  const pcWant = ((desiredMidi % 12) + 12) % 12;
+  let bestPc = (melKey + steps[0]) % 12;
+  let bestDist = 99;
+  steps.forEach(function (s) {
+    const pc = (melKey + s) % 12;
+    let dist = Math.abs(pc - pcWant);
+    dist = Math.min(dist, 12 - dist);
+    if (dist < bestDist) { bestDist = dist; bestPc = pc; }
+  });
+  const deg = steps.indexOf(((bestPc - melKey) % 12 + 12) % 12);
+  const dia = melDiatonicChords()[deg < 0 ? 0 : deg];
+  return { pc: bestPc, quality: dia ? dia.quality : 'maj' };
+}
+
+function melSetChordRoot(bar, desiredMidi) {
+  while (melChords.length < MEL_BARS) melChords.push(null);
+  melChords[bar % MEL_BARS] = melSnapChordRoot(desiredMidi);
+}
+
+function melPlayChord(bar, dur) {
+  const info = melChordInfo(melChords[bar % MEL_BARS]);
+  if (!info) return;
+  melChordMidis(info).forEach(function (m) { melTone(m, dur || 1, 0.075, 'sine'); });
+}
+
+function melAfterChordChange() {
+  melRenderChordRoll();
+  melRenderChordEditor();
+  melRenderGhost();
+  melRenderKeyboard();
+  melRenderRoll();
+  melRenderScaleHint();
+}
+
+function melChordCellClick(bar, midi) {
+  if (Date.now() - (window.__melChordDropAt || 0) < 350) return;
+  const tones = melChordVoicing(bar);
+  melChordSelected = bar;
+  if (tones.indexOf(midi) < 0) {
+    melSetChordRoot(bar, midi);
+    melPlayChord(bar, 0.9);
+  } else {
+    melPlayChord(bar, 1.1);
+  }
+  melSaveState();
+  melAfterChordChange();
+}
+
+function melShiftChord(dir) {
+  if (typeof melChordSelected !== 'number') return;
+  const info = melChordInfo(melChords[melChordSelected]);
+  if (!info) return;
+  const root = melChordMidis(info)[0];
+  melSetChordRoot(melChordSelected, root + dir);
+  melPlayChord(melChordSelected, 0.9);
+  melSaveState();
+  melAfterChordChange();
+}
+
+function melDeleteChord() {
+  if (typeof melChordSelected !== 'number') return;
+  melChords[melChordSelected] = null;
+  melSaveState();
+  melAfterChordChange();
+}
+
+/* Перетаскиваем аккорд вверх-вниз, как ноту */
+let melChordDrag = null;
+
+function melInitChordDrag() {
+  const roll = document.getElementById('melChordRoll');
+  if (!roll || roll.dataset.dragReady) return;
+  roll.dataset.dragReady = '1';
+  roll.addEventListener('pointerdown', melChordDragStart);
+  window.addEventListener('pointermove', melChordDragMove, { passive: false });
+  window.addEventListener('pointerup', melChordDragEnd);
+  window.addEventListener('pointercancel', melChordDragEnd);
+}
+
+function melChordDragStart(e) {
+  if (e.button !== undefined && e.button !== 0) return;
+  const cell = e.target && e.target.closest ? e.target.closest('.mel-chord-cell.chord-tone') : null;
+  if (!cell) return;
+  const bar = parseInt(cell.dataset.bar, 10);
+  const info = melChordInfo(melChords[bar]);
+  if (!info) return;
+  melChordSelected = bar;
+  melChordDrag = {
+    bar: bar,
+    root: melChordMidis(info)[0],
+    startX: e.clientX,
+    startY: e.clientY,
+    moved: false,
+    ghost: null,
+    label: info.label
+  };
+}
+
+function melChordDragMove(e) {
+  if (!melChordDrag) return;
+  const dy = e.clientY - melChordDrag.startY;
+  if (!melChordDrag.moved) {
+    if (Math.abs(dy) < 6) return;
+    melChordDrag.moved = true;
+    window.__melChordDropAt = 0;
+    document.body.classList.add('mel-dragging');
+    const ghost = document.createElement('div');
+    ghost.className = 'mel-drag-ghost';
+    document.body.appendChild(ghost);
+    melChordDrag.ghost = ghost;
+  }
+  if (e.cancelable) e.preventDefault();
+  melChordDrag.ghost.style.left = e.clientX + 'px';
+  melChordDrag.ghost.style.top = e.clientY + 'px';
+  const rows = -Math.round(dy / MEL_CHORD_ROW_H);
+  const prev = melSnapChordRoot(melChordDrag.root + rows);
+  melChordDrag.ghost.textContent = MEL_KEY_NAMES[prev.pc] +
+    (prev.quality === 'min' ? 'm' : (prev.quality === 'dim' ? 'dim' : ''));
+}
+
+function melChordDragEnd(e) {
+  if (!melChordDrag) return;
+  const drag = melChordDrag;
+  melChordDrag = null;
+  document.body.classList.remove('mel-dragging');
+  if (drag.ghost) drag.ghost.remove();
+  if (!drag.moved) return;
+  window.__melChordDropAt = Date.now();
+  const rows = -Math.round((e.clientY - drag.startY) / MEL_CHORD_ROW_H);
+  if (rows) {
+    melSetChordRoot(drag.bar, drag.root + rows);
+    melSaveState();
+    melAfterChordChange();
+    melPlayChord(drag.bar, 0.9);
+  }
+}
+
+/* ===== ЛУП: играем по кругу тот кусок, который правим ===== */
+
+function melLoopBounds() {
+  const maxBar = Math.max(1, Math.ceil(melSteps / MEL_BEATS));
+  const from = Math.max(0, Math.min(maxBar - 1, melLoopFrom));
+  const to = Math.max(from, Math.min(maxBar - 1, melLoopTo));
+  return { start: from * MEL_BEATS, end: Math.min(melSteps, (to + 1) * MEL_BEATS) };
+}
+
+function melUpdateLoopUI() {
+  const btn = document.getElementById('melLoopBtn');
+  if (btn) {
+    btn.classList.toggle('active', melLoop);
+    btn.textContent = melLoop ? '🔁 Луп вкл' : '🔁 Луп';
+    btn.title = melLoop ? 'Выбранные такты играют по кругу' : 'Повторять выбранные такты';
+  }
+  const from = document.getElementById('melLoopFrom');
+  const to = document.getElementById('melLoopTo');
+  if (from && document.activeElement !== from) from.value = String(melLoopFrom + 1);
+  if (to && document.activeElement !== to) to.value = String(melLoopTo + 1);
+}
+
+function melToggleLoop() {
+  melLoop = !melLoop;
+  if (melLoop && melSelected) {
+    melLoopFrom = Math.floor(melSelected.step / MEL_BEATS);
+    melLoopTo = melLoopFrom;
+    const b = melLoopBounds();
+    melLoopFrom = Math.floor(b.start / MEL_BEATS);
+    melLoopTo = Math.max(melLoopFrom, Math.floor((b.end - 1) / MEL_BEATS));
+  }
+  melSaveState();
+  melUpdateLoopUI();
+  const st = document.getElementById('melStatus');
+  if (st) {
+    st.textContent = melLoop
+      ? 'Луп: такты ' + (melLoopFrom + 1) + '–' + (melLoopTo + 1) + '. Жми «Играть» — этот кусок будет повторяться.'
+      : 'Луп выключен.';
+  }
+}
+
+function melSetLoopRange(fromVal, toVal) {
+  const maxBar = Math.max(1, Math.ceil(melSteps / MEL_BEATS));
+  let f = parseInt(fromVal, 10);
+  let t = parseInt(toVal, 10);
+  if (isNaN(f)) f = melLoopFrom + 1;
+  if (isNaN(t)) t = melLoopTo + 1;
+  f = Math.max(1, Math.min(maxBar, f));
+  t = Math.max(1, Math.min(maxBar, t));
+  if (t < f) t = f;
+  melLoopFrom = f - 1;
+  melLoopTo = t - 1;
+  melSaveState();
+  melUpdateLoopUI();
+}
+
+function melLoopFromSelected() {
+  const st = document.getElementById('melStatus');
+  if (!melSelected) {
+    if (st) st.textContent = 'Сначала выбери ноту на сетке — луп встанет на её такт.';
+    return;
+  }
+  melLoopFrom = Math.floor(melSelected.step / MEL_BEATS);
+  melLoopTo = melLoopFrom;
+  melLoop = true;
+  if (melPlaying) melStop();
+  melSaveState();
+  melUpdateLoopUI();
+  if (st) st.textContent = 'Луп: такт ' + (melLoopFrom + 1) + '. Жми «Играть» — будет повторяться.';
 }
 
 function melRenderKaraoke() {
@@ -848,7 +1128,8 @@ function melTogglePlay() {
 function melPlay() {
   if (melPlaying) return;
   melPlaying = true;
-  melCurrentStep = -1;
+  const first = melLoop ? melLoopBounds() : null;
+  melCurrentStep = first ? first.start - 1 : -1;
   const btn = document.getElementById('melPlayBtn');
   if (btn) btn.textContent = '⏸ Пауза';
   const stepMs = 60000 / melBPM;
@@ -856,7 +1137,10 @@ function melPlay() {
   function tick() {
     if (!melPlaying) return;
     melCurrentStep++;
-    if (melCurrentStep >= melSteps) { melStop(); return; }
+    const loop = melLoop ? melLoopBounds() : null;
+    if (loop) {
+      if (melCurrentStep >= loop.end) melCurrentStep = loop.start;
+    } else if (melCurrentStep >= melSteps) { melStop(); return; }
     melApplyPlayhead(melCurrentStep);
     melPlayStep(melCurrentStep, stepMs / 1000);
     melTimer = setTimeout(tick, stepMs);
@@ -871,8 +1155,8 @@ function melPlayStep(step, stepSec) {
   if (step % MEL_BEATS === 0) {
     const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS) % MEL_BARS]);
     if (info) {
-      melChordMidis(info, 48).forEach(function (midi) {
-        melTone(midi, stepSec * MEL_BEATS * 0.92, 0.07, 'sine');
+      melChordMidis(info).forEach(function (midi) {
+        melTone(midi, stepSec * MEL_BEATS * 0.92, 0.06, 'sine');
       });
     }
   }
@@ -1003,7 +1287,7 @@ function melBuildMidiBytes() {
     if (!info) continue;
     const start = bar * MEL_BEATS * MEL_DIVISION;
     const dur = Math.round(MEL_BEATS * MEL_DIVISION * 0.95);
-    melChordMidis(info, 48).forEach(function (midi) {
+    melChordMidis(info).forEach(function (midi) {
       chordEvents.push({ tick: start, bytes: [0x91, midi & 0x7f, 80] });
       chordEvents.push({ tick: start + dur, bytes: [0x81, midi & 0x7f, 0] });
     });
