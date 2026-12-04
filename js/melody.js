@@ -6,7 +6,7 @@
    Мелодию и аккорды можно сохранить в MIDI и загрузить из MIDI. */
 
 let melSteps = 16;             // шагов (четвертей); растёт под длину текста
-const MEL_MAX_STEPS = 64;      // предел длины мелодии
+const MEL_MAX_STEPS = 256;     // предел длины мелодии (64 такта)
 const MEL_BARS = 4;            // такта по 4 шага
 const MEL_BEATS = 4;           // шагов в такте
 const MEL_DIVISION = 480;      // тиков MIDI на четверть
@@ -1156,6 +1156,59 @@ function melHandleFile(e) {
   reader.readAsArrayBuffer(file);
 }
 
+/* Выбираем дорожку с мелодией: в наших файлах это канал 0,
+   во внешних — самый наполненный канал (без ударных). */
+function melPickMelodyNotes(notes) {
+  const byChannel = {};
+  notes.forEach(function (n) {
+    const ch = (typeof n.channel === 'number') ? n.channel : 0;
+    if (ch === 9) return;
+    if (!byChannel[ch]) byChannel[ch] = [];
+    byChannel[ch].push(n);
+  });
+  const chans = Object.keys(byChannel);
+  if (!chans.length) return notes;
+  if (chans.length === 2 && chans.indexOf('0') >= 0 && chans.indexOf('1') >= 0) return byChannel[0];
+  let bestCh = chans[0];
+  let bestLen = -1;
+  chans.forEach(function (ch) {
+    if (byChannel[ch].length > bestLen) { bestLen = byChannel[ch].length; bestCh = ch; }
+  });
+  return byChannel[bestCh];
+}
+
+/* Определяем тональность и лад по нотам: сравниваем услышанные ноты
+   с классическими профилями мажора и минора во всех 12 тональностях.
+   Первая и особенно последняя ноты весят больше — песня обычно
+   заканчивается на тонике. */
+const MEL_MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const MEL_MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+function melDetectKey(notes) {
+  if (!notes || !notes.length) return null;
+  const weights = new Array(12).fill(0);
+  notes.forEach(function (n) {
+    weights[((n.note % 12) + 12) % 12] += 1;
+  });
+  const sorted = notes.slice().sort(function (a, b) { return a.tick - b.tick; });
+  weights[((sorted[0].note % 12) + 12) % 12] += 1.5;
+  weights[((sorted[sorted.length - 1].note % 12) + 12) % 12] += 3;
+
+  let best = null;
+  [['major', MEL_MAJOR_PROFILE], ['minor', MEL_MINOR_PROFILE]].forEach(function (pair) {
+    const mode = pair[0];
+    const profile = pair[1];
+    for (let k = 0; k < 12; k++) {
+      let score = 0;
+      for (let pc = 0; pc < 12; pc++) {
+        score += weights[pc] * profile[((pc - k) % 12 + 12) % 12];
+      }
+      if (!best || score > best.score) best = { score: score, key: k, mode: mode };
+    }
+  });
+  return best;
+}
+
 function melApplyImport(parsed) {
   const status = document.getElementById('melStatus');
   if (parsed.bpm) {
@@ -1194,13 +1247,14 @@ function melApplyImport(parsed) {
 
   const seen = {};
   const imported = [];
+  const melodyNotes = melPickMelodyNotes(melodySource);
   let maxImportedStep = 0;
-  melodySource.forEach(function (n) {
+  melodyNotes.forEach(function (n) {
     const s = Math.round(n.tick / quarter);
     if (s > maxImportedStep) maxImportedStep = s;
   });
   melEnsureSteps(maxImportedStep + 1);
-  melodySource.slice().sort(function (a, b) { return a.tick - b.tick; }).forEach(function (n) {
+  melodyNotes.slice().sort(function (a, b) { return a.tick - b.tick; }).forEach(function (n) {
     const step = Math.round(n.tick / quarter);
     if (step < 0 || step >= melSteps) return;
     const key = step + ':' + n.note;
@@ -1215,6 +1269,18 @@ function melApplyImport(parsed) {
   melMelody = imported;
   melFitSteps();
   melFitRange();
+
+  /* Тональность и лад определяем по загруженным нотам */
+  const detected = melDetectKey(imported.map(function (n) { return { note: n.midi, tick: n.step * 480 }; }));
+  if (detected) {
+    melKey = detected.key;
+    melMode = detected.mode;
+    const keySel = document.getElementById('melKey');
+    const modeSel = document.getElementById('melMode');
+    if (keySel) keySel.value = String(melKey);
+    if (modeSel) modeSel.value = melMode;
+  }
+
   imported.sort(function (a, b) { return a.step - b.step; });
   melSelected = imported[0] || null;
   melSaveState();
@@ -1222,8 +1288,11 @@ function melApplyImport(parsed) {
   melScrollToSelected();
   const lowNote = melMelody.reduce(function (m, n) { return Math.min(m, n.midi); }, 127);
   if (status) {
+    const keyName = MEL_KEY_NAMES[melKey] + ' ' + MEL_MODES[melMode].name.toLowerCase();
+    const overflow = maxImportedStep + 1 > melSteps;
     status.textContent = 'Мелодия загружена из MIDI: ' + imported.length + ' нот, нижняя нота ' +
       MEL_NOTE_NAMES[lowNote % 12] + (Math.floor(lowNote / 12) - 1) +
-      '. Сетка расширена вниз, слоги можно вписать вручную.';
+      '. Определились: ' + keyName + '. Слоги можно вписать вручную.' +
+      (overflow ? ' Показаны первые ' + (melSteps / MEL_BEATS) + ' тактов — файл длиннее сетки.' : '');
   }
 }
