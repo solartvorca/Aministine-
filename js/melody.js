@@ -1530,6 +1530,8 @@ function melPlay() {
   melCurrentStep = first ? first.start - 1 : -1;
   const btn = document.getElementById('melPlayBtn');
   if (btn) btn.textContent = '⏸ Пауза';
+  const fab = document.getElementById('melPauseFab');
+  if (fab) fab.style.display = 'flex';
   const stepMs = 60000 / melBPM;
 
   function tick() {
@@ -1612,6 +1614,8 @@ function melStop() {
   melCurrentStep = -1;
   const btn = document.getElementById('melPlayBtn');
   if (btn) btn.textContent = '▶️ Играть';
+  const fab = document.getElementById('melPauseFab');
+  if (fab) fab.style.display = 'none';
   const roll = document.getElementById('melRoll');
   if (roll) roll.querySelectorAll('.mel-cell.playing').forEach(function (c) { c.classList.remove('playing'); });
   const karaoke = document.getElementById('melKaraoke');
