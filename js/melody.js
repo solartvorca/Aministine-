@@ -10,7 +10,7 @@ const MEL_BARS = 4;            // такта по 4 шага
 const MEL_BEATS = 4;           // шагов в такте
 const MEL_DIVISION = 480;      // тиков MIDI на четверть
 const MEL_COL_W = 44;          // ширина шага на экране
-const MEL_ROW_H = 20;          // высота строки нот
+const MEL_ROW_H = 24;          // высота строки нот
 const MEL_TOP_MIDI = 83;       // Си 5-й октавы — верхняя строка
 const MEL_BOTTOM_MIDI = 60;    // До 4-й октавы — нижняя строка
 const MEL_ROWS = MEL_TOP_MIDI - MEL_BOTTOM_MIDI + 1;
@@ -144,6 +144,9 @@ function melInit() {
   melLoadState();
   melFillSelects();
   melRenderAll();
+  /* Сразу показываем средний регистр, где обычно пишется мелодия */
+  const sc = document.getElementById('melScroll');
+  if (sc) sc.scrollTop = Math.max(0, (MEL_TOP_MIDI - 72) * MEL_ROW_H - sc.clientHeight / 2);
   const fileInput = document.getElementById('melMidiFile');
   if (fileInput) fileInput.addEventListener('change', melHandleFile);
   const tempo = document.getElementById('melTempo');
