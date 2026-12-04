@@ -252,6 +252,8 @@
 .mel-cell:hover{background:rgba(255,255,255,0.08);}
 .mel-cell.playing{background:rgba(255,255,255,0.08);}
 .mel-cell.on{
+  touch-action:none;
+  cursor:grab;
   background:radial-gradient(circle at 35% 25%, rgba(255,255,255,0.96), rgba(207,224,255,0.55));
   color:#0a0a12;
   font-family:var(--mel-serif);
@@ -263,6 +265,31 @@
 .mel-cell.on.sel{
   outline:1px solid rgba(255,255,255,0.95);
   outline-offset:1px;
+}
+.mel-cell.drop-target{
+  outline:1px dashed rgba(207,224,255,0.85);
+  outline-offset:-2px;
+  background:rgba(207,224,255,0.16);
+}
+body.mel-dragging{
+  cursor:grabbing;
+  user-select:none;
+}
+.mel-drag-ghost{
+  position:fixed;
+  z-index:9999;
+  transform:translate(-50%,-50%);
+  min-width:34px;
+  padding:2px 8px;
+  border-radius:8px;
+  pointer-events:none;
+  font-family:var(--mel-serif);
+  font-size:15px;
+  font-weight:600;
+  color:#0a0a12;
+  text-align:center;
+  background:radial-gradient(circle at 35% 25%, #fff, #ffe9b0);
+  box-shadow:0 0 26px rgba(255,217,138,0.6), 0 4px 14px rgba(0,0,0,0.5);
 }
 .mel-cell.on.playing{
   background:radial-gradient(circle at 35% 25%, #fff1cf, var(--mel-gold));

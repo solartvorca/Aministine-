@@ -161,6 +161,7 @@ function melInit() {
   melLoadState();
   melFillSelects();
   melRenderAll();
+  melInitDrag();
   /* Сразу показываем средний регистр, где обычно пишется мелодия.
      Через задержку — чтобы размеры сетки уже были посчитаны. */
   setTimeout(function () {
@@ -523,6 +524,8 @@ function melNoteAt(step, midi) {
 }
 
 function melCellClick(step, midi) {
+  /* после перетаскивания не считаем отпускание пальца кликом */
+  if (Date.now() - (window.__melDropAt || 0) < 350) return;
   const existing = melNoteAt(step, midi);
   if (existing) {
     melSelected = existing;
@@ -571,6 +574,99 @@ function melScrollToSelected() {
   if (rowTop < sc.scrollTop + 10 || rowTop + MEL_ROW_H > sc.scrollTop + sc.clientHeight - 10) {
     sc.scrollTo({ top: Math.max(0, rowTop - sc.clientHeight / 2), behavior: 'smooth' });
   }
+}
+
+/* ===== ПЕРЕТАСКИВАНИЕ НОТ ===== */
+let melDrag = null;
+
+function melInitDrag() {
+  const roll = document.getElementById('melRoll');
+  if (!roll || roll.dataset.dragReady) return;
+  roll.dataset.dragReady = '1';
+  roll.addEventListener('pointerdown', melDragStart);
+  window.addEventListener('pointermove', melDragMove, { passive: false });
+  window.addEventListener('pointerup', melDragEnd);
+  window.addEventListener('pointercancel', melDragEnd);
+}
+
+function melCellAtPoint(x, y) {
+  const el = document.elementFromPoint(x, y);
+  if (!el || !el.closest) return null;
+  return el.closest('.mel-cell');
+}
+
+function melDragStart(e) {
+  if (e.button !== undefined && e.button !== 0) return;
+  const cell = e.target && e.target.closest ? e.target.closest('.mel-cell.on') : null;
+  if (!cell) return;
+  const note = melNoteAt(parseInt(cell.dataset.step, 10), parseInt(cell.dataset.midi, 10));
+  if (!note) return;
+  melDrag = {
+    note: note,
+    startX: e.clientX,
+    startY: e.clientY,
+    moved: false,
+    ghost: null,
+    target: null
+  };
+}
+
+function melDragMove(e) {
+  if (!melDrag) return;
+  const dx = e.clientX - melDrag.startX;
+  const dy = e.clientY - melDrag.startY;
+  if (!melDrag.moved) {
+    if (Math.sqrt(dx * dx + dy * dy) < 8) return;
+    melDrag.moved = true;
+    window.__melDropAt = 0;
+    document.body.classList.add('mel-dragging');
+    const ghost = document.createElement('div');
+    ghost.className = 'mel-drag-ghost';
+    ghost.textContent = melDrag.note.syllable || '♪';
+    document.body.appendChild(ghost);
+    melDrag.ghost = ghost;
+  }
+  if (e.cancelable) e.preventDefault();
+  melDrag.ghost.style.left = e.clientX + 'px';
+  melDrag.ghost.style.top = e.clientY + 'px';
+
+  const cell = melCellAtPoint(e.clientX, e.clientY);
+  if (melDrag.target && melDrag.target !== cell) melDrag.target.classList.remove('drop-target');
+  melDrag.target = cell;
+  if (cell) cell.classList.add('drop-target');
+}
+
+function melDragEnd(e) {
+  if (!melDrag) return;
+  const drag = melDrag;
+  melDrag = null;
+  document.body.classList.remove('mel-dragging');
+  if (drag.ghost) drag.ghost.remove();
+  if (drag.target) drag.target.classList.remove('drop-target');
+  if (!drag.moved) return;
+
+  window.__melDropAt = Date.now();
+  const cell = melCellAtPoint(e.clientX, e.clientY);
+  if (!cell) return;
+  const step = parseInt(cell.dataset.step, 10);
+  const midi = parseInt(cell.dataset.midi, 10);
+  const note = drag.note;
+  if (step === note.step && midi === note.midi) return;
+
+  /* если клетка занята — ноты меняются местами */
+  const other = melNoteAt(step, midi);
+  if (other) {
+    other.step = note.step;
+    other.midi = note.midi;
+  }
+  note.step = step;
+  note.midi = midi;
+  melSelected = note;
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+  melTone(note.midi, 0.45, 0.14);
 }
 
 /* ===== ТЕКСТ ПЕСНИ ===== */
