@@ -14,6 +14,7 @@ const MEL_COL_W = 44;          // ширина шага на экране
 const MEL_ROW_H = 24;          // высота строки нот
 const MEL_TOP_MIDI = 83;       // Си 5-й октавы — верхняя строка
 const MEL_BOTTOM_MIDI = 60;    // До 4-й октавы — нижняя строка по умолчанию
+const MEL_MAX_LEN = 16;        // самая длинная нота — 16 шагов (4 такта)
 const MEL_CHORD_BASE = 60;     // аккорды звучат от До 4-й — рядом с мелодией
 const MEL_CHORD_ROW_H = 28;    // высота строки в редакторе аккордов
 /* Нижняя граница сетки: опускается, если в мелодии есть ноты ниже.
@@ -74,7 +75,7 @@ function melLoadState() {
           melMelody = s.melody.filter(function (n) {
             return n && typeof n.step === 'number' && typeof n.midi === 'number';
           }).map(function (n) {
-            return { step: Math.max(0, Math.min(MEL_MAX_STEPS - 1, n.step | 0)), midi: n.midi | 0, syllable: String(n.syllable || '') };
+            return { step: Math.max(0, Math.min(MEL_MAX_STEPS - 1, n.step | 0)), midi: n.midi | 0, syllable: String(n.syllable || ''), len: melClampLen(n.len) };
           });
         }
         if (typeof s.steps === 'number') melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil(s.steps / 4) * 4));
@@ -113,7 +114,10 @@ function melFitRange() {
 /* Подгоняем длину мелодии под самую дальнюю ноту */
 function melFitSteps() {
   let maxStep = 0;
-  melMelody.forEach(function (n) { if (n.step > maxStep) maxStep = n.step; });
+  melMelody.forEach(function (n) {
+    const end = n.step + (n.len || 1) - 1;
+    if (end > maxStep) maxStep = end;
+  });
   melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil((maxStep + 1) / MEL_BEATS) * MEL_BEATS));
 }
 
@@ -371,6 +375,14 @@ function melRenderRoll() {
         cell.classList.add('on');
         cell.textContent = note.syllable || '♪';
         if (note === melSelected) cell.classList.add('sel');
+        if ((note.len || 1) > 1) cell.classList.add('on-long');
+      } else {
+        const cover = melNoteCover(step, midi);
+        if (cover) {
+          cell.classList.add('tail');
+          if (step === cover.step + (cover.len || 1) - 1) cell.classList.add('tail-end');
+          if (cover === melSelected) cell.classList.add('sel');
+        }
       }
       cell.addEventListener('click', function () { melCellClick(step, midi); });
       cells.appendChild(cell);
@@ -779,7 +791,8 @@ function melRenderEditor() {
   if (upBtn) upBtn.disabled = !note;
   if (downBtn) downBtn.disabled = !note;
   if (note) {
-    if (nameEl) nameEl.textContent = 'Нота: ' + MEL_NOTE_NAMES[note.midi % 12] + (Math.floor(note.midi / 12) - 1) + ' · шаг ' + (note.step + 1);
+    if (nameEl) nameEl.textContent = 'Нота: ' + MEL_NOTE_NAMES[note.midi % 12] + (Math.floor(note.midi / 12) - 1) + ' · шаг ' + (note.step + 1) +
+      ' · длина ' + (note.len || 1) + ' ' + melLenWord(note.len || 1);
     if (sylEl) {
       sylEl.disabled = false;
       if (document.activeElement !== sylEl) sylEl.value = note.syllable || '';
@@ -817,11 +830,11 @@ function melNoteAt(step, midi) {
 function melCellClick(step, midi) {
   /* после перетаскивания не считаем отпускание пальца кликом */
   if (Date.now() - (window.__melDropAt || 0) < 350) return;
-  const existing = melNoteAt(step, midi);
+  const existing = melNoteAt(step, midi) || melNoteCover(step, midi);
   if (existing) {
     melSelected = existing;
   } else {
-    const note = { step: step, midi: midi, syllable: '' };
+    const note = { step: step, midi: midi, syllable: '', len: 1 };
     melMelody.push(note);
     melSelected = note;
     melTone(midi, 0.7, 0.15);
@@ -903,6 +916,7 @@ function melDragStart(e) {
 }
 
 function melDragMove(e) {
+  if (melHold && melHold.editing) { melDrag = null; return; }
   if (!melDrag) return;
   const dx = e.clientX - melDrag.startX;
   const dy = e.clientY - melDrag.startY;
@@ -929,6 +943,7 @@ function melDragMove(e) {
 
 function melDragEnd(e) {
   if (!melDrag) return;
+  if (melHold && melHold.editing) { melDrag = null; return; }
   const drag = melDrag;
   melDrag = null;
   document.body.classList.remove('mel-dragging');
@@ -945,7 +960,7 @@ function melDragEnd(e) {
   if (step === note.step && midi === note.midi) return;
 
   /* если клетка занята — ноты меняются местами */
-  const other = melNoteAt(step, midi);
+  const other = melNoteAt(step, midi) || melNoteCover(step, midi);
   if (other) {
     other.step = note.step;
     other.midi = note.midi;
@@ -960,10 +975,48 @@ function melDragEnd(e) {
   melTone(note.midi, 0.45, 0.14);
 }
 
-/* ===== ДЛИТЕЛЬНОЕ НАЖАТИЕ НА НОТУ: меню сдвига всей мелодии ===== */
-const MEL_HOLD_MS = 520;        // сколько держать палец, чтобы открылось меню
-let melHold = null;             // кнопка ещё держится: { note, x, y, timer }
-let melHoldMenu = null;         // открытое меню
+/* ===== ДОЛГОЕ НАЖАТИЕ НА НОТУ: длительность и сдвиг всей мелодии =====
+   Держишь ноту и ведёшь палец вправо — нота звучит дольше, влево — короче.
+   Отпустил палец — панель остаётся с кнопками сдвига всей мелодии. */
+const MEL_HOLD_MS = 520;        // сколько держать палец, чтобы включилось изменение длины
+const MEL_LEN_STEP_PX = 32;     // столько вести палец, чтобы длина изменилась на шаг
+let melHold = null;             // палец держит ноту: { note, x, y, timer, editing, startLen }
+let melHoldMenu = null;         // открытая панель
+
+/* Сколько шагов длится нота (старые сохранения без длины — один шаг) */
+function melClampLen(v) {
+  const n = Math.round(Number(v) || 1);
+  return Math.max(1, Math.min(MEL_MAX_LEN, n));
+}
+
+function melLenWord(n) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return 'шаг';
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return 'шага';
+  return 'шагов';
+}
+
+/* Нота, которая звучит и на этом шаге (хвост длинной ноты) */
+function melNoteCover(step, midi) {
+  for (let i = 0; i < melMelody.length; i++) {
+    const n = melMelody[i];
+    if (n.midi !== midi) continue;
+    if (step >= n.step && step < n.step + (n.len || 1)) return n;
+  }
+  return null;
+}
+
+/* До какой длины можно тянуть ноту: до следующей ноты на этой же строке */
+function melNoteMaxLen(note) {
+  let max = MEL_MAX_LEN;
+  melMelody.forEach(function (n) {
+    if (n === note || n.midi !== note.midi || n.step <= note.step) return;
+    max = Math.min(max, n.step - note.step);
+  });
+  max = Math.min(max, MEL_MAX_STEPS - note.step);
+  return Math.max(1, max);
+}
 
 function melInitHold() {
   const roll = document.getElementById('melRoll');
@@ -971,9 +1024,9 @@ function melInitHold() {
   roll.dataset.holdReady = '1';
   roll.addEventListener('pointerdown', melHoldStart);
   window.addEventListener('pointermove', melHoldMove, { passive: true });
-  window.addEventListener('pointerup', melHoldCancel);
-  window.addEventListener('pointercancel', melHoldCancel);
-  window.addEventListener('scroll', melCloseHoldMenu, true);
+  window.addEventListener('pointerup', melHoldEnd);
+  window.addEventListener('pointercancel', melHoldEnd);
+  window.addEventListener('scroll', function () { if (!melHold) melCloseHoldMenu(); }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') melCloseHoldMenu();
   });
@@ -986,28 +1039,50 @@ function melHoldStart(e) {
   const note = melNoteAt(parseInt(cell.dataset.step, 10), parseInt(cell.dataset.midi, 10));
   if (!note) return;
   melHoldCancel();
+  melCloseHoldMenu();
   const x = e.clientX;
   const y = e.clientY;
   melHold = {
     note: note,
     x: x,
     y: y,
-    timer: setTimeout(function () { melOpenHoldMenu(note, x, y); }, MEL_HOLD_MS)
+    editing: false,
+    startLen: melClampLen(note.len),
+    timer: setTimeout(function () { melOpenHoldPanel(note, x, y); }, MEL_HOLD_MS)
   };
 }
 
-/* Палец поехал по экрану — это перетаскивание, а не долгое нажатие */
+/* Палец поехал раньше времени — это перетаскивание ноты, а не долгое нажатие */
 function melHoldMove(e) {
   if (!melHold) return;
-  const dx = e.clientX - melHold.x;
-  const dy = e.clientY - melHold.y;
-  if (Math.sqrt(dx * dx + dy * dy) > 10) melHoldCancel();
+  if (!melHold.editing) {
+    const dx = e.clientX - melHold.x;
+    const dy = e.clientY - melHold.y;
+    if (Math.sqrt(dx * dx + dy * dy) > 10) melHoldCancel();
+    return;
+  }
+  /* палец уже держит ноту: влево — короче, вправо — длиннее */
+  const steps = Math.round((e.clientX - melHold.x) / MEL_LEN_STEP_PX);
+  melSetNoteLen(melHold.note, melHold.startLen + steps);
 }
 
 function melHoldCancel() {
   if (!melHold) return;
   clearTimeout(melHold.timer);
   melHold = null;
+}
+
+function melHoldEnd() {
+  if (!melHold) return;
+  const hold = melHold;
+  melHold = null;
+  clearTimeout(hold.timer);
+  if (!hold.editing) return;
+  /* палец отпущен — панель с кнопками сдвига остаётся на экране */
+  window.__melDropAt = Date.now();
+  melSaveState();
+  melRenderEditor();
+  document.addEventListener('pointerdown', melHoldOutside, true);
 }
 
 function melHoldOutside(e) {
@@ -1021,18 +1096,58 @@ function melCloseHoldMenu() {
   document.removeEventListener('pointerdown', melHoldOutside, true);
 }
 
-function melOpenHoldMenu(note, x, y) {
-  melHoldCancel();
-  melCloseHoldMenu();
-  melSelected = note;
+/* Меняем длину ноты: не меньше одного шага и не внахлёст со следующей нотой */
+function melSetNoteLen(note, want) {
+  const len = Math.max(1, Math.min(melNoteMaxLen(note), Math.round(Number(want) || 1)));
+  if (len === (note.len || 1)) return;
+  note.len = len;
+  if (note.step + len > melSteps) {
+    melSteps = Math.min(MEL_MAX_STEPS, Math.max(melSteps, Math.ceil((note.step + len) / MEL_BEATS) * MEL_BEATS));
+  }
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
   melRenderEditor();
+  if (melHoldMenu && melHoldMenu.__note === note && melHoldMenu.__title) {
+    melHoldMenu.__title.textContent = melLenTitle(note);
+  }
+  const st = document.getElementById('melStatus');
+  if (st) st.textContent = 'Длительность ноты: ' + len + ' ' + melLenWord(len) +
+    ' — веди палец влево или вправо и отпусти.';
+  melTone(note.midi, 0.14, 0.1);
+}
+
+function melLenTitle(note) {
+  return 'Длительность: ' + (note.len || 1) + ' ' + melLenWord(note.len || 1);
+}
+
+function melOpenHoldPanel(note, x, y) {
+  if (!melHold) return;
+  melHold.editing = true;
+  melHold.startLen = melClampLen(note.len);
+  melSelected = note;
+  melRenderRoll();
+  melRenderEditor();
+  melCloseHoldMenu();
 
   const menu = document.createElement('div');
   menu.className = 'mel-hold-menu';
+  menu.__note = note;
   const title = document.createElement('div');
   title.className = 'mel-hold-title';
-  title.textContent = 'Вся мелодия';
+  title.textContent = melLenTitle(note);
   menu.appendChild(title);
+  menu.__title = title;
+
+  const hint = document.createElement('div');
+  hint.className = 'mel-hold-hint';
+  hint.textContent = '← короче · веди палец · длиннее →';
+  menu.appendChild(hint);
+
+  const sub = document.createElement('div');
+  sub.className = 'mel-hold-sub';
+  sub.textContent = 'Вся мелодия';
+  menu.appendChild(sub);
 
   [[-1, '⏪ Сдвинуть влево'], [1, '⏩ Сдвинуть вправо']].forEach(function (item) {
     const btn = document.createElement('button');
@@ -1046,7 +1161,7 @@ function melOpenHoldMenu(note, x, y) {
   document.body.appendChild(menu);
   melHoldMenu = menu;
 
-  /* ставим меню рядом с нотой и не выпускаем за край экрана */
+  /* ставим панель рядом с нотой и не выпускаем за край экрана */
   const pad = 8;
   const w = menu.offsetWidth;
   const h = menu.offsetHeight;
@@ -1059,7 +1174,6 @@ function melOpenHoldMenu(note, x, y) {
   menu.style.top = top + 'px';
 
   melTone(note.midi, 0.35, 0.12);
-  document.addEventListener('pointerdown', melHoldOutside, true);
 }
 
 /* Сдвигаем всю мелодию на один шаг вправо (dir = 1) или влево (dir = -1) */
@@ -1122,7 +1236,7 @@ function melSplitTextToNotes() {
   melEnsureSteps(syllables.length);
   const limited = syllables.slice(0, melSteps);
   melMelody = limited.map(function (s, i) {
-    return { step: i, midi: 64, syllable: s };
+    return { step: i, midi: 64, syllable: s, len: 1 };
   });
   melSelected = melMelody[0] || null;
   melSaveState();
@@ -1290,7 +1404,7 @@ function melPlay() {
 
 function melPlayStep(step, stepSec) {
   melMelody.forEach(function (n) {
-    if (n.step === step) melTone(n.midi, Math.max(0.18, stepSec * 0.95), 0.18);
+    if (n.step === step) melTone(n.midi, Math.max(0.18, stepSec * 0.95 * (n.len || 1)), 0.18);
   });
   if (step % MEL_BEATS === 0) {
     const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS) % MEL_BARS]);
@@ -1413,7 +1527,7 @@ function melBuildMidiBytes() {
   ];
   melMelody.slice().sort(function (a, b) { return a.step - b.step; }).forEach(function (n) {
     const start = n.step * MEL_DIVISION;
-    const dur = Math.round(MEL_DIVISION * 0.92);
+    const dur = Math.round(MEL_DIVISION * (n.len || 1) * 0.92);
     melodyEvents.push({ tick: start, bytes: [0x90, n.midi & 0x7f, 100] });
     melodyEvents.push({ tick: start + dur, bytes: [0x80, n.midi & 0x7f, 0] });
   });
@@ -1684,7 +1798,8 @@ function melApplyImport(parsed) {
     const key = step + ':' + n.note;
     if (seen[key]) return;
     seen[key] = true;
-    imported.push({ step: step, midi: n.note, syllable: '' });
+    const len = melClampLen(Math.round((n.dur || quarter) / quarter));
+    imported.push({ step: step, midi: n.note, syllable: '', len: len });
   });
   if (!imported.length) {
     if (status) status.textContent = 'В этом MIDI нет нот для мелодии.';
