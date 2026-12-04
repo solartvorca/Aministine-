@@ -1365,10 +1365,17 @@ function melShiftAfterNote(note, dir) {
 
 function melTextSyllables() {
   const ta = document.getElementById('melTextInput');
-  const words = String(ta ? ta.value : '').split(/[^А-Яа-яЁё]+/).filter(Boolean);
+  const text = String(ta ? ta.value : '');
+  const lines = text.split(/\n/);
   const out = [];
-  words.forEach(function (w) {
-    melSplitSyllables(w).forEach(function (s) { out.push(s); });
+  lines.forEach(function (line) {
+    const words = line.split(/[^А-Яа-яЁё]+/).filter(Boolean);
+    if (!words.length) return;
+    words.forEach(function (w) {
+      melSplitSyllables(w).forEach(function (s) { out.push(s); });
+    });
+    /* пауза после каждой строчки: пропускаем один шаг (нет ноты) */
+    out.push(null);
   });
   return out;
 }
@@ -1383,15 +1390,21 @@ function melSplitTextToNotes() {
   if (melMelody.length && !confirm('Заменить текущую мелодию на этот текст?')) return;
   melEnsureSteps(syllables.length);
   const limited = syllables.slice(0, melSteps);
-  melMelody = limited.map(function (s, i) {
-    return { step: i, midi: 64, syllable: s, len: 1 };
+  const sylCount = limited.filter(function (s) { return s !== null; }).length;
+  const pauseCount = limited.filter(function (s) { return s === null; }).length;
+  const notes = [];
+  limited.forEach(function (s, i) {
+    if (s === null) return; /* пауза: пропускаем шаг */
+    notes.push({ step: i, midi: 64, syllable: s, len: 1 });
   });
+  melMelody = notes;
   melSelected = melMelody[0] || null;
   melSaveState();
   melRenderAll();
   melScrollToSelected();
   if (status) {
-    status.textContent = 'Слогов: ' + syllables.length +
+    status.textContent = 'Слогов: ' + sylCount +
+      (pauseCount ? ' + паузы: ' + pauseCount : '') +
       (syllables.length > melSteps ? ' (взял первые ' + melSteps + ')' : '') +
       '. Выбирай слог и двигай ▲ ▼ — получится мелодия.';
   }
