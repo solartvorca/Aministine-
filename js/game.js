@@ -134,6 +134,73 @@ function loadGameRays(){
 }
 
 loadGameRays();
+
+/* ===== ЗВУК ИГРЫ =====
+   mute  — без звука
+   notes — у каждой буквы своя нота (по умолчанию)
+   sum   — прежний отклик: 528 Гц за верный ответ, 174 Гц за ошибку */
+const GAME_SOUND_MODES = ["mute", "notes", "sum"];
+let gameSoundMode = "notes";
+
+/* Каждой букве алфавита — своя ступень: 33 ноты подряд от До 3-й октавы.
+   Диапазон получается от ~131 до ~830 Гц — спокойно для слуха. */
+const GAME_NOTE_BASE = 48; // MIDI: До 3-й октавы
+const LETTER_NOTE = {};
+ALPHABET.forEach(function(letter, i){ LETTER_NOTE[letter] = GAME_NOTE_BASE + i; });
+
+/* Пентатоника (До Ре Ми Соль Ля) — без резких полутонов */
+const PENTATONIC_CLASSES = [0, 2, 4, 7, 9];
+let lastGameLetter = null;
+
+function loadGameSoundMode(){
+  const saved = LS.get('game_sound', 'notes');
+  gameSoundMode = GAME_SOUND_MODES.indexOf(saved) >= 0 ? saved : 'notes';
+  applyGameSoundModeButtons();
+}
+
+function setGameSoundMode(mode){
+  if (GAME_SOUND_MODES.indexOf(mode) < 0) return;
+  gameSoundMode = mode;
+  LS.set('game_sound', mode);
+  applyGameSoundModeButtons();
+}
+
+function applyGameSoundModeButtons(){
+  document.querySelectorAll('.sound-mode-chip').forEach(function(b){
+    b.classList.toggle('active', b.dataset.gmode === gameSoundMode);
+  });
+}
+
+function playGameLetterSound(letter, isCorrect){
+  if (gameSoundMode === 'mute') return;
+  if (gameSoundMode === 'sum'){
+    playSumTone(isCorrect ? 528 : 174);
+    return;
+  }
+  const midi = LETTER_NOTE[letter] || GAME_NOTE_BASE;
+  /* ошибка — та же нота буквы, но ниже и тише */
+  if (isCorrect) playGameNote(midi, 1.1, 0.16);
+  else playGameNote(midi - 24, 0.7, 0.1);
+}
+
+/* Следующая буква выбирается так, чтобы её нота была рядом с предыдущей
+   и попадала в пентатонику — тогда цепочка звучит складно. */
+function nextHarmonicLetter(prev){
+  if (!prev) return getRandomItem(ALPHABET);
+  const prevMidi = LETTER_NOTE[prev];
+  const near = ALPHABET.filter(function(l){
+    const d = Math.abs(LETTER_NOTE[l] - prevMidi);
+    return l !== prev && d >= 2 && d <= 4;
+  });
+  if (!near.length) return getRandomItem(ALPHABET);
+  const sweet = near.filter(function(l){
+    return PENTATONIC_CLASSES.indexOf(LETTER_NOTE[l] % 12) >= 0;
+  });
+  return getRandomItem(sweet.length ? sweet : near);
+}
+
+loadGameSoundMode();
+
 let gameActive = false;
 let breathTimeout = null;
 let autoNextTimeout = null;
@@ -215,7 +282,8 @@ function startNewGame() {
   document.getElementById('gameFeedback').textContent = "";
 
   // Берём букву, а из неё — число, цвет и форму: так Нейро-Код совпадает с таблицей
-  currentGameLetter = getRandomItem(ALPHABET);
+  currentGameLetter = nextHarmonicLetter(lastGameLetter);
+  lastGameLetter = currentGameLetter;
   currentGameNumber = NEURO_VALUES[currentGameLetter] || 1;
   const color = NEURO_COLORS[currentGameNumber];
   const shape = NEURO_SHAPES[currentGameLetter] || 'circle';
@@ -293,7 +361,7 @@ function handleLetterClick(letter, btn) {
     document.getElementById('gameScore').textContent = gameScore;
     changeGameRays(RAYS_FOR_CORRECT);
     
-    playSumTone(528);
+    playGameLetterSound(currentGameLetter, true);
 
     const fb = document.getElementById('gameFeedback');
     fb.textContent = meditationMode ? '🔔' : getRandomItem(FEEDBACK_WORDS);
@@ -314,7 +382,7 @@ function handleLetterClick(letter, btn) {
     gameErrors++;
     document.getElementById('gameErrors').textContent = gameErrors;
     changeGameRays(-RAYS_FOR_ERROR);
-    playSumTone(174); 
+    playGameLetterSound(currentGameLetter, false);
   }
 }
 

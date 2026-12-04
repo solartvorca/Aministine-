@@ -194,6 +194,44 @@ function toggleSoundPanel() {
   else { fab.textContent = '🔊'; }
 }
 
+/* Нота для игры: мягкий колокольчик — основной тон плюс тихая октава сверху.
+   midi — номер ноты, dur — сколько секунд затухает, vol — громкость. */
+function playGameNote(midi, dur, vol) {
+  if (!midi) return;
+  initAudioEngine();
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+
+  const length = dur || 1;
+  const now = audioCtx.currentTime;
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(vol || 0.15, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + length);
+  gain.connect(analyserNode);
+
+  const freq = midiToFreq(midi);
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+  osc.connect(gain);
+
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = 'sine';
+  osc2.frequency.setValueAtTime(freq * 2, now);
+  gain2.gain.setValueAtTime(0.22, now);
+  osc2.connect(gain2);
+  gain2.connect(gain);
+
+  osc.start(now);
+  osc2.start(now);
+  osc.stop(now + length + 0.1);
+  osc2.stop(now + length + 0.1);
+  setTimeout(function(){ try { osc.disconnect(); osc2.disconnect(); gain2.disconnect(); gain.disconnect(); } catch(e){} }, (length + 0.4) * 1000);
+  if (window.__vizHold) window.__vizHold(length * 1000 + 200);
+}
+
 function playSumTone(sum) {
   if (!sum || sum <= 0) return;
   initAudioEngine();

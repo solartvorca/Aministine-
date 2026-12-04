@@ -181,6 +181,39 @@
   40% { transform: scale(1.5); color: #ffd166; }
   100% { transform: scale(1); }
 }
+/* Выбор звука игры */
+.game-sound-row{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.game-sound-label{
+  font-size: 14px;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+.sound-mode-chip{
+  width: auto;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 12px;
+  border: 1px solid rgba(138,180,255,0.3);
+  background: rgba(60,80,140,0.2);
+  color: var(--text-plain);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.sound-mode-chip.active{
+  background: rgba(138,180,255,0.22);
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 14px rgba(138,180,255,0.22);
+}
+
 .game-controls {
   margin-top: 20px;
   display: flex;
