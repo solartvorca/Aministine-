@@ -1116,6 +1116,10 @@ function melUpdateUndoButtons() {
   const redo = document.getElementById('melRedoBtn');
   if (undo) undo.disabled = !melUndoStack.length;
   if (redo) redo.disabled = !melRedoStack.length;
+  const undoFab = document.getElementById('melUndoFab');
+  const redoFab = document.getElementById('melRedoFab');
+  if (undoFab) undoFab.disabled = !melUndoStack.length;
+  if (redoFab) redoFab.disabled = !melRedoStack.length;
 }
 
 /* Сколько шагов длится нота (старые сохранения без длины — один шаг) */
