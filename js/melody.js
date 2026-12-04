@@ -125,6 +125,17 @@ function melChordInfo(chord) {
   };
 }
 
+/* Аккорд по возрастанию: основной тон, терция, квинта */
+function melChordMidis(info, base) {
+  if (!info) return [];
+  const root = (base || 48) + info.pcs[0];
+  let third = (info.pcs[1] - info.pcs[0] + 12) % 12;
+  let fifth = (info.pcs[2] - info.pcs[0] + 12) % 12;
+  if (!third) third = 4;
+  if (!fifth) fifth = 7;
+  return [root, root + third, root + fifth];
+}
+
 /* ===== РИСОВАНИЕ ===== */
 
 function melInit() {
@@ -234,10 +245,9 @@ function melRenderGhost() {
     const block = document.createElement('div');
     block.className = 'mel-ghost-block' + (info ? '' : ' empty');
     block.style.width = (MEL_COL_W * MEL_BEATS) + 'px';
-    block.textContent = info ? (MEL_ROMAN[melChords[bar] && typeof melChords[bar].degree === 'number' ? melChords[bar].degree : 0] + ' · ' + info.label) : '—';
-    if (info && typeof melChords[bar].degree === 'number') {
-      block.textContent = MEL_ROMAN[melChords[bar].degree] + ' · ' + info.label;
-    }
+    if (!info) block.textContent = '—';
+    else if (typeof melChords[bar].degree === 'number') block.textContent = MEL_ROMAN[melChords[bar].degree] + ' · ' + info.label;
+    else block.textContent = info.label;
     block.title = 'Аккорд такта ' + (bar + 1) + ' — правится на странице «Аккорды»';
     block.addEventListener('click', function () { melShowPage('chords'); });
     ghost.appendChild(block);
@@ -375,11 +385,23 @@ function melRenderChordGrid() {
       o.textContent = MEL_ROMAN[c.degree] + ' · ' + (info ? info.label : '');
       sel.appendChild(o);
     });
+    let absValue = null;
+    if (current && typeof current.degree !== 'number') {
+      const infoAbs = melChordInfo(current);
+      if (infoAbs) {
+        absValue = 'abs';
+        const oa = document.createElement('option');
+        oa.value = 'abs';
+        oa.textContent = 'Из MIDI · ' + infoAbs.label;
+        sel.insertBefore(oa, sel.children[1] || null);
+      }
+    }
     if (!current) sel.value = '-1';
     else if (typeof current.degree === 'number') sel.value = String(current.degree);
-    else sel.value = '-1';
+    else sel.value = absValue || '-1';
 
     sel.addEventListener('change', function () {
+      if (sel.value === 'abs') return;
       const v = parseInt(sel.value, 10);
       melChords[bar] = (v < 0) ? null : { degree: v };
       melStop();
@@ -611,8 +633,8 @@ function melPlayStep(step, stepSec) {
   if (step % MEL_BEATS === 0) {
     const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS)]);
     if (info) {
-      info.pcs.forEach(function (pc) {
-        melTone(48 + pc, stepSec * MEL_BEATS * 0.92, 0.07, 'sine');
+      melChordMidis(info, 48).forEach(function (midi) {
+        melTone(midi, stepSec * MEL_BEATS * 0.92, 0.07, 'sine');
       });
     }
   }
@@ -742,8 +764,7 @@ function melBuildMidiBytes() {
     if (!info) continue;
     const start = bar * MEL_BEATS * MEL_DIVISION;
     const dur = Math.round(MEL_BEATS * MEL_DIVISION * 0.95);
-    info.pcs.forEach(function (pc) {
-      const midi = 48 + pc;
+    melChordMidis(info, 48).forEach(function (midi) {
       chordEvents.push({ tick: start, bytes: [0x91, midi & 0x7f, 80] });
       chordEvents.push({ tick: start + dur, bytes: [0x81, midi & 0x7f, 0] });
     });
