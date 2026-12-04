@@ -54,12 +54,19 @@ let melLoopTo = 0;              // такт конца лупа (с нуля)
 /* ===== СОСТОЯНИЕ ===== */
 
 function melSaveState() {
-  LS.set('melody_state_v1', JSON.stringify({
-    bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
-    melody: melMelody, chords: melChords,
-    loop: melLoop, loopFrom: melLoopFrom, loopTo: melLoopTo,
-    text: (document.getElementById('melTextInput') || {}).value || ''
-  }));
+  if (!melUndoBusy) {
+    const cur = melSnapshot();
+    const prevJson = melLastSnapshot ? JSON.stringify(melLastSnapshot) : '';
+    const curJson = JSON.stringify(cur);
+    if (melLastSnapshot && prevJson !== curJson) {
+      melUndoStack.push(melLastSnapshot);
+      if (melUndoStack.length > 50) melUndoStack.shift();
+      melRedoStack = [];
+    }
+    melLastSnapshot = cur;
+  }
+  melPersistState();
+  melUpdateUndoButtons();
 }
 
 function melLoadState() {
@@ -185,6 +192,8 @@ function melInit() {
   if (window.__melReady) return;
   window.__melReady = true;
   melLoadState();
+  melLastSnapshot = melSnapshot();
+  melUpdateUndoButtons();
   melFillSelects();
   melRenderAll();
   melInitDrag();
@@ -226,6 +235,8 @@ function melInit() {
     textArea.value = LS.get('melody_text_v1', '');
     textArea.addEventListener('input', function () {
       LS.set('melody_text_v1', textArea.value);
+      clearTimeout(melTextHistoryTimer);
+      melTextHistoryTimer = setTimeout(function () { melSaveState(); }, 600);
     });
   }
   const syllable = document.getElementById('melSyllable');
@@ -982,6 +993,119 @@ const MEL_HOLD_MS = 520;        // сколько держать палец, ч�
 const MEL_LEN_STEP_PX = 32;     // столько вести палец, чтобы длина изменилась на шаг
 let melHold = null;             // палец держит ноту: { note, x, y, timer, editing, startLen }
 let melHoldMenu = null;         // открытая панель
+
+/* ===== ИСТОРИЯ ОТМЕНЫ / ПОВТОРА ===== */
+let melUndoStack = [];
+let melRedoStack = [];
+let melUndoBusy = false;
+let melLastSnapshot = null;
+let melTextHistoryTimer = null;
+
+function melSnapshot() {
+  const ta = document.getElementById('melTextInput');
+  return {
+    bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
+    melody: (melMelody || []).map(function (n) {
+      return { step: n.step | 0, midi: n.midi | 0, syllable: String(n.syllable || ''), len: (n.len || 1) | 0 };
+    }),
+    chords: (melChords || []).map(function (c) {
+      if (!c) return null;
+      if (typeof c.degree === 'number') return { degree: c.degree | 0 };
+      return { pc: c.pc | 0, quality: c.quality || 'maj' };
+    }),
+    loop: !!melLoop, loopFrom: melLoopFrom | 0, loopTo: melLoopTo | 0,
+    text: ta ? ta.value : LS.get('melody_text_v1', '')
+  };
+}
+
+function melPersistState() {
+  LS.set('melody_state_v1', JSON.stringify({
+    bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
+    melody: melMelody, chords: melChords,
+    loop: melLoop, loopFrom: melLoopFrom, loopTo: melLoopTo,
+    text: (document.getElementById('melTextInput') || {}).value || ''
+  }));
+}
+
+function melApplySnapshot(s) {
+  if (!s || typeof s !== 'object') return;
+  melUndoBusy = true;
+  try {
+    if (typeof s.bpm === 'number') melBPM = Math.min(220, Math.max(40, s.bpm));
+    if (typeof s.key === 'number') melKey = ((s.key % 12) + 12) % 12;
+    if (s.mode && MEL_MODES[s.mode]) melMode = s.mode;
+    if (Array.isArray(s.melody)) {
+      melMelody = s.melody.filter(function (n) {
+        return n && typeof n.step === 'number' && typeof n.midi === 'number';
+      }).map(function (n) {
+        return { step: Math.max(0, Math.min(MEL_MAX_STEPS - 1, n.step | 0)), midi: n.midi | 0, syllable: String(n.syllable || ''), len: melClampLen(n.len) };
+      });
+    }
+    if (typeof s.steps === 'number') melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil(s.steps / 4) * 4));
+    if (typeof s.loop === 'boolean') melLoop = s.loop;
+    if (typeof s.loopFrom === 'number') melLoopFrom = Math.max(0, s.loopFrom | 0);
+    if (typeof s.loopTo === 'number') melLoopTo = Math.max(0, s.loopTo | 0);
+    if (Array.isArray(s.chords)) {
+      melChords = s.chords.slice(0, MEL_BARS).map(function (c) {
+        if (!c) return null;
+        if (typeof c.degree === 'number') return { degree: ((c.degree % 7) + 7) % 7 };
+        if (typeof c.pc === 'number') return { pc: ((c.pc % 12) + 12) % 12, quality: c.quality || 'maj' };
+        return null;
+      });
+    }
+    while (melChords.length < MEL_BARS) melChords.push(null);
+    const ta = document.getElementById('melTextInput');
+    if (ta) { ta.value = (typeof s.text === 'string') ? s.text : ''; LS.set('melody_text_v1', ta.value); }
+    melSelected = null;
+    melChordSelected = null;
+    melFitSteps();
+    melFitRange();
+    const maxBar = Math.max(1, Math.ceil(melSteps / MEL_BEATS));
+    melLoopFrom = Math.max(0, Math.min(maxBar - 1, melLoopFrom));
+    melLoopTo = Math.max(melLoopFrom, Math.min(maxBar - 1, melLoopTo));
+    const tempo = document.getElementById('melTempo');
+    if (tempo) tempo.value = melBPM;
+    melFillSelects();
+    melRenderAll();
+    melUpdateLoopUI();
+  } finally {
+    melUndoBusy = false;
+  }
+  melPersistState();
+  melLastSnapshot = melSnapshot();
+  melUpdateUndoButtons();
+}
+
+function melUndo() {
+  const st = document.getElementById('melStatus');
+  if (!melUndoStack.length) {
+    if (st) st.textContent = 'Нечего отменять.';
+    return;
+  }
+  melRedoStack.push(melSnapshot());
+  const prev = melUndoStack.pop();
+  melApplySnapshot(prev);
+  if (st) st.textContent = '↩️ Изменение отменено.';
+}
+
+function melRedo() {
+  const st = document.getElementById('melStatus');
+  if (!melRedoStack.length) {
+    if (st) st.textContent = 'Нечего повторять.';
+    return;
+  }
+  melUndoStack.push(melSnapshot());
+  const next = melRedoStack.pop();
+  melApplySnapshot(next);
+  if (st) st.textContent = '↪️ Изменение повторено.';
+}
+
+function melUpdateUndoButtons() {
+  const undo = document.getElementById('melUndoBtn');
+  const redo = document.getElementById('melRedoBtn');
+  if (undo) undo.disabled = !melUndoStack.length;
+  if (redo) redo.disabled = !melRedoStack.length;
+}
 
 /* Сколько шагов длится нота (старые сохранения без длины — один шаг) */
 function melClampLen(v) {
