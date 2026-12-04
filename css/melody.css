@@ -232,6 +232,7 @@
 .mel-row-label.in-scale{color:rgba(207,224,255,0.92);}
 .mel-cells{display:flex;}
 .mel-cell{
+  touch-action: none;
   width:44px;
   flex:0 0 44px;
   height:24px;

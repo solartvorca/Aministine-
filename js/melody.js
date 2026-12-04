@@ -912,10 +912,19 @@ function melCellAtPoint(x, y) {
 
 function melDragStart(e) {
   if (e.button !== undefined && e.button !== 0) return;
-  const cell = e.target && e.target.closest ? e.target.closest('.mel-cell.on') : null;
-  if (!cell) return;
-  const note = melNoteAt(parseInt(cell.dataset.step, 10), parseInt(cell.dataset.midi, 10));
-  if (!note) return;
+  /* ноту можно схватить за её начало или за любой шаг её хвоста */
+  let cell = e.target && e.target.closest ? e.target.closest('.mel-cell.on') : null;
+  let note = cell ? melNoteAt(parseInt(cell.dataset.step, 10), parseInt(cell.dataset.midi, 10)) : null;
+  if (!note) {
+    const anyCell = e.target && e.target.closest ? e.target.closest('.mel-cell') : null;
+    if (anyCell) {
+      const s = parseInt(anyCell.dataset.step, 10);
+      const m = parseInt(anyCell.dataset.midi, 10);
+      note = melNoteAt(s, m) || melNoteCover(s, m);
+      if (note) cell = anyCell;
+    }
+  }
+  if (!note || !cell) return;
   melDrag = {
     note: note,
     startX: e.clientX,
@@ -931,8 +940,10 @@ function melDragMove(e) {
   if (!melDrag) return;
   const dx = e.clientX - melDrag.startX;
   const dy = e.clientY - melDrag.startY;
+  /* заранее гасим прокрутку страницы, чтобы вертикальное перетаскивание работало на телефоне */
+  if (Math.sqrt(dx * dx + dy * dy) > 4 && e.cancelable) e.preventDefault();
   if (!melDrag.moved) {
-    if (Math.sqrt(dx * dx + dy * dy) < 8) return;
+    if (Math.sqrt(dx * dx + dy * dy) < 6) return;
     melDrag.moved = true;
     window.__melDropAt = 0;
     document.body.classList.add('mel-dragging');
