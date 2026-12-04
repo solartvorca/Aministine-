@@ -144,9 +144,14 @@ function melInit() {
   melLoadState();
   melFillSelects();
   melRenderAll();
-  /* Сразу показываем средний регистр, где обычно пишется мелодия */
-  const sc = document.getElementById('melScroll');
-  if (sc) sc.scrollTop = Math.max(0, (MEL_TOP_MIDI - 72) * MEL_ROW_H - sc.clientHeight / 2);
+  /* Сразу показываем средний регистр, где обычно пишется мелодия.
+     Через задержку — чтобы размеры сетки уже были посчитаны. */
+  setTimeout(function () {
+    const sc = document.getElementById('melScroll');
+    if (!sc || sc.scrollTop > 4) return;
+    /* низ сетки — первая октава, там чаще всего и пишется мелодия */
+    sc.scrollTop = sc.scrollHeight;
+  }, 150);
   const fileInput = document.getElementById('melMidiFile');
   if (fileInput) fileInput.addEventListener('change', melHandleFile);
   const tempo = document.getElementById('melTempo');
