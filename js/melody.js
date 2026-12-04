@@ -5,7 +5,8 @@
    Аккорды видны полосой над нотами, чтобы писать мелодию по гармонии.
    Мелодию и аккорды можно сохранить в MIDI и загрузить из MIDI. */
 
-const MEL_STEPS = 16;          // шагов (четвертей) в редакторе
+let melSteps = 16;             // шагов (четвертей); растёт под длину текста
+const MEL_MAX_STEPS = 64;      // предел длины мелодии
 const MEL_BARS = 4;            // такта по 4 шага
 const MEL_BEATS = 4;           // шагов в такте
 const MEL_DIVISION = 480;      // тиков MIDI на четверть
@@ -46,8 +47,9 @@ let melCurrentStep = -1;
 
 function melSaveState() {
   LS.set('melody_state_v1', JSON.stringify({
-    bpm: melBPM, key: melKey, mode: melMode,
-    melody: melMelody, chords: melChords
+    bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
+    melody: melMelody, chords: melChords,
+    text: (document.getElementById('melTextInput') || {}).value || ''
   }));
 }
 
@@ -64,9 +66,10 @@ function melLoadState() {
           melMelody = s.melody.filter(function (n) {
             return n && typeof n.step === 'number' && typeof n.midi === 'number';
           }).map(function (n) {
-            return { step: Math.max(0, Math.min(MEL_STEPS - 1, n.step | 0)), midi: n.midi | 0, syllable: String(n.syllable || '') };
+            return { step: Math.max(0, Math.min(MEL_MAX_STEPS - 1, n.step | 0)), midi: n.midi | 0, syllable: String(n.syllable || '') };
           });
         }
+        if (typeof s.steps === 'number') melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil(s.steps / 4) * 4));
         if (Array.isArray(s.chords)) {
           melChords = s.chords.slice(0, MEL_BARS).map(function (c) {
             if (!c) return null;
@@ -82,6 +85,20 @@ function melLoadState() {
   if (!melChords.some(Boolean)) {
     [0, 5, 3, 4].forEach(function (d, i) { melChords[i] = { degree: d }; });
   }
+  melFitSteps();
+}
+
+/* Подгоняем длину мелодии под самую дальнюю ноту */
+function melFitSteps() {
+  let maxStep = 0;
+  melMelody.forEach(function (n) { if (n.step > maxStep) maxStep = n.step; });
+  melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil((maxStep + 1) / MEL_BEATS) * MEL_BEATS));
+}
+
+/* Длина под нужное число нот (кратно такту) */
+function melEnsureSteps(count) {
+  melSteps = Math.max(16, Math.min(MEL_MAX_STEPS, Math.ceil(count / MEL_BEATS) * MEL_BEATS));
+  return count <= melSteps;
 }
 
 /* ===== ЛАД И АККОРДЫ ===== */
@@ -162,6 +179,13 @@ function melInit() {
       if (isNaN(v)) return;
       melBPM = Math.min(220, Math.max(40, v));
       melSaveState();
+    });
+  }
+  const textArea = document.getElementById('melTextInput');
+  if (textArea) {
+    textArea.value = LS.get('melody_text_v1', '');
+    textArea.addEventListener('input', function () {
+      LS.set('melody_text_v1', textArea.value);
     });
   }
   const syllable = document.getElementById('melSyllable');
@@ -248,13 +272,15 @@ function melRenderGhost() {
   if (!ghost) return;
   ghost.innerHTML = '';
   ghost.style.paddingLeft = '46px';
-  for (let bar = 0; bar < MEL_BARS; bar++) {
-    const info = melChordInfo(melChords[bar]);
+  const barCount = Math.ceil(melSteps / MEL_BEATS);
+  for (let bar = 0; bar < barCount; bar++) {
+    const chordAtBar = melChords[bar % MEL_BARS];
+    const info = melChordInfo(chordAtBar);
     const block = document.createElement('div');
     block.className = 'mel-ghost-block' + (info ? '' : ' empty');
     block.style.width = (MEL_COL_W * MEL_BEATS) + 'px';
     if (!info) block.textContent = '—';
-    else if (typeof melChords[bar].degree === 'number') block.textContent = MEL_ROMAN[melChords[bar].degree] + ' · ' + info.label;
+    else if (chordAtBar && typeof chordAtBar.degree === 'number') block.textContent = MEL_ROMAN[chordAtBar.degree] + ' · ' + info.label;
     else block.textContent = info.label;
     block.title = 'Аккорд такта ' + (bar + 1) + ' — правится на странице «Аккорды»';
     block.addEventListener('click', function () { melShowPage('chords'); });
@@ -281,7 +307,7 @@ function melRenderRoll() {
 
     const cells = document.createElement('div');
     cells.className = 'mel-cells';
-    for (let step = 0; step < MEL_STEPS; step++) {
+    for (let step = 0; step < melSteps; step++) {
       const cell = document.createElement('div');
       cell.className = 'mel-cell';
       cell.dataset.step = String(step);
@@ -309,7 +335,7 @@ function melRenderKeyboard() {
   kb.innerHTML = '';
   const scalePcs = melScalePcs();
   const activeBar = melCurrentStep >= 0 ? Math.floor(melCurrentStep / MEL_BEATS) : 0;
-  const chord = melChordInfo(melChords[activeBar]);
+  const chord = melChordInfo(melChords[activeBar % MEL_BARS]);
   const chordPcs = chord ? chord.pcs : [];
 
   const whites = [];
@@ -456,6 +482,10 @@ function melRenderEditor() {
     if (nameEl) nameEl.textContent = 'Ноты пока нет';
   }
   const note = melSelected && melMelody.indexOf(melSelected) >= 0 ? melSelected : null;
+  const upBtn = document.getElementById('melNoteUp');
+  const downBtn = document.getElementById('melNoteDown');
+  if (upBtn) upBtn.disabled = !note;
+  if (downBtn) downBtn.disabled = !note;
   if (note) {
     if (nameEl) nameEl.textContent = 'Нота: ' + MEL_NOTE_NAMES[note.midi % 12] + (Math.floor(note.midi / 12) - 1) + ' · шаг ' + (note.step + 1);
     if (sylEl) {
@@ -508,6 +538,85 @@ function melCellClick(step, midi) {
   melRenderEditor();
 }
 
+/* Двигаем выбранный слог на ступень лада выше или ниже */
+function melShiftSelected(dir) {
+  if (!melSelected) return;
+  const scalePcs = melScalePcs();
+  const limit = dir > 0 ? MEL_TOP_MIDI : MEL_BOTTOM_MIDI;
+  let target = null;
+  for (let m = melSelected.midi + dir; (dir > 0 ? m <= limit : m >= limit); m += dir) {
+    if (scalePcs.indexOf(((m % 12) + 12) % 12) >= 0) { target = m; break; }
+  }
+  if (target === null) return;
+  const other = melNoteAt(melSelected.step, target);
+  if (other) {
+    melSelected = other;
+  } else {
+    melSelected.midi = target;
+    melTone(target, 0.5, 0.14);
+  }
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+  melScrollToSelected();
+}
+
+/* Держим выбранную ноту в поле зрения */
+function melScrollToSelected() {
+  if (!melSelected) return;
+  const sc = document.getElementById('melScroll');
+  if (!sc) return;
+  const rowTop = (MEL_TOP_MIDI - melSelected.midi) * MEL_ROW_H;
+  if (rowTop < sc.scrollTop + 10 || rowTop + MEL_ROW_H > sc.scrollTop + sc.clientHeight - 10) {
+    sc.scrollTo({ top: Math.max(0, rowTop - sc.clientHeight / 2), behavior: 'smooth' });
+  }
+}
+
+/* ===== ТЕКСТ ПЕСНИ ===== */
+
+function melTextSyllables() {
+  const ta = document.getElementById('melTextInput');
+  const words = String(ta ? ta.value : '').split(/[^А-Яа-яЁё]+/).filter(Boolean);
+  const out = [];
+  words.forEach(function (w) {
+    melSplitSyllables(w).forEach(function (s) { out.push(s); });
+  });
+  return out;
+}
+
+function melSplitTextToNotes() {
+  const status = document.getElementById('melTextStatus');
+  const syllables = melTextSyllables();
+  if (!syllables.length) {
+    if (status) status.textContent = 'Впиши или вставь текст песни.';
+    return;
+  }
+  if (melMelody.length && !confirm('Заменить текущую мелодию на этот текст?')) return;
+  melEnsureSteps(syllables.length);
+  const limited = syllables.slice(0, melSteps);
+  melMelody = limited.map(function (s, i) {
+    return { step: i, midi: 64, syllable: s };
+  });
+  melSelected = melMelody[0] || null;
+  melSaveState();
+  melRenderAll();
+  melScrollToSelected();
+  if (status) {
+    status.textContent = 'Слогов: ' + syllables.length +
+      (syllables.length > melSteps ? ' (взял первые ' + melSteps + ')' : '') +
+      '. Выбирай слог и двигай ▲ ▼ — получится мелодия.';
+  }
+}
+
+function melClearText() {
+  const ta = document.getElementById('melTextInput');
+  const status = document.getElementById('melTextStatus');
+  if (ta) ta.value = '';
+  if (status) status.textContent = '';
+  melSaveState();
+}
+
 function melDeleteSelected() {
   if (!melSelected) return;
   const i = melMelody.indexOf(melSelected);
@@ -555,8 +664,23 @@ function melSetMode(value) {
 function melSplitSyllables(word) {
   const w = String(word || '').toLowerCase().replace(/[^а-яё]/g, '');
   if (!w) return [];
-  const groups = w.match(/[^аеёиоуыэюя]*[аеёиоуыэюя]+/g);
-  return groups || [w];
+  const vowels = 'аеёиоуыэюя';
+  const out = [];
+  let i = 0;
+  while (i < w.length) {
+    const start = i;
+    /* согласные перед гласной */
+    while (i < w.length && vowels.indexOf(w[i]) < 0) i++;
+    if (i >= w.length) {
+      /* остаток без гласной приклеиваем к последнему слогу, чтобы буквы не терялись */
+      if (out.length) out[out.length - 1] += w.slice(start);
+      else out.push(w.slice(start));
+      break;
+    }
+    i++; /* включаем гласную */
+    out.push(w.slice(start, i));
+  }
+  return out;
 }
 
 function melApplyWord() {
@@ -626,7 +750,7 @@ function melPlay() {
   function tick() {
     if (!melPlaying) return;
     melCurrentStep++;
-    if (melCurrentStep >= MEL_STEPS) { melStop(); return; }
+    if (melCurrentStep >= melSteps) { melStop(); return; }
     melApplyPlayhead(melCurrentStep);
     melPlayStep(melCurrentStep, stepMs / 1000);
     melTimer = setTimeout(tick, stepMs);
@@ -639,7 +763,7 @@ function melPlayStep(step, stepSec) {
     if (n.step === step) melTone(n.midi, Math.max(0.18, stepSec * 0.95), 0.18);
   });
   if (step % MEL_BEATS === 0) {
-    const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS)]);
+    const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS) % MEL_BARS]);
     if (info) {
       melChordMidis(info, 48).forEach(function (midi) {
         melTone(midi, stepSec * MEL_BEATS * 0.92, 0.07, 'sine');
@@ -767,8 +891,9 @@ function melBuildMidiBytes() {
   const chordEvents = [
     { tick: 0, bytes: melMetaText(0x03, 'Chords') }
   ];
-  for (let bar = 0; bar < MEL_BARS; bar++) {
-    const info = melChordInfo(melChords[bar]);
+  const exportBars = Math.ceil(melSteps / MEL_BEATS);
+  for (let bar = 0; bar < exportBars; bar++) {
+    const info = melChordInfo(melChords[bar % MEL_BARS]);
     if (!info) continue;
     const start = bar * MEL_BEATS * MEL_DIVISION;
     const dur = Math.round(MEL_BEATS * MEL_DIVISION * 0.95);
@@ -963,9 +1088,15 @@ function melApplyImport(parsed) {
 
   const seen = {};
   const imported = [];
+  let maxImportedStep = 0;
+  melodySource.forEach(function (n) {
+    const s = Math.round(n.tick / quarter);
+    if (s > maxImportedStep) maxImportedStep = s;
+  });
+  melEnsureSteps(maxImportedStep + 1);
   melodySource.slice().sort(function (a, b) { return a.tick - b.tick; }).forEach(function (n) {
     const step = Math.round(n.tick / quarter);
-    if (step < 0 || step >= MEL_STEPS) return;
+    if (step < 0 || step >= melSteps) return;
     const key = step + ':' + n.note;
     if (seen[key]) return;
     seen[key] = true;

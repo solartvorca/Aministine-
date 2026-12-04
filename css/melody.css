@@ -156,6 +156,14 @@
   box-shadow:0 0 28px rgba(207,224,255,0.30), inset 0 0 14px rgba(255,255,255,0.08);
   transform:scale(1.12);
 }
+.mel-karaoke::-webkit-scrollbar,
+.mel-scroll::-webkit-scrollbar{height:8px;width:8px;}
+.mel-karaoke::-webkit-scrollbar-thumb,
+.mel-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.18);border-radius:8px;}
+.mel-karaoke::-webkit-scrollbar-track,
+.mel-scroll::-webkit-scrollbar-track{background:transparent;}
+.mel-karaoke,
+.mel-scroll{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,0.18) transparent;}
 .mel-karaoke-empty{
   font-family:var(--mel-serif);
   font-size:16px;
@@ -280,8 +288,10 @@
   color:rgba(255,255,255,0.86);
 }
 #appMelody .mel-note-editor .btn-danger,
+#appMelody .mel-note-editor .btn-secondary,
 #appMelody .mel-actions .btn-secondary,
-#appMelody .mel-word-row .btn-secondary{
+#appMelody .mel-word-row .btn-secondary,
+#appMelody .mel-text-actions .btn-secondary{
   width:auto;
   padding:9px 18px;
   border-radius:999px;
@@ -294,12 +304,48 @@
   transition:all .3s ease;
 }
 #appMelody .mel-note-editor .btn-danger:hover,
+#appMelody .mel-note-editor .btn-secondary:hover,
 #appMelody .mel-actions .btn-secondary:hover,
-#appMelody .mel-word-row .btn-secondary:hover{
+#appMelody .mel-word-row .btn-secondary:hover,
+#appMelody .mel-text-actions .btn-secondary:hover{
   border-color:rgba(255,255,255,0.32);
   color:#fff;
 }
-#appMelody .mel-note-editor .btn-danger:disabled{opacity:.32;}
+#appMelody .mel-note-editor .btn-danger:disabled,
+#appMelody .mel-note-editor .btn-secondary:disabled{opacity:.32;}
+
+/* ===== текст песни ===== */
+.mel-text-block{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.mel-text-input{
+  width:100%;
+  min-height:88px;
+  resize:vertical;
+  padding:12px 14px;
+  border:1px solid var(--mel-line);
+  border-radius:16px;
+  background:rgba(255,255,255,0.025);
+  color:#fff;
+  font-family:var(--mel-serif);
+  font-size:18px;
+  line-height:1.45;
+  letter-spacing:.5px;
+}
+.mel-text-input:focus{
+  outline:none;
+  border-color:rgba(207,224,255,0.45);
+  box-shadow:0 0 26px rgba(207,224,255,0.12);
+}
+.mel-text-input::placeholder{color:rgba(255,255,255,0.26);font-family:'Inter',sans-serif;font-size:13px;letter-spacing:.4px;line-height:1.5;}
+.mel-text-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  align-items:center;
+}
 
 .mel-word-row{
   display:flex;

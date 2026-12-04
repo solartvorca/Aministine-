@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
 <link rel="stylesheet" href="css/game.css?v=20261203-5">
-<link rel="stylesheet" href="css/melody.css?v=20261203-13">
+<link rel="stylesheet" href="css/melody.css?v=20261203-16">
 </head>
 <body>
 <canvas id="solfVisualizer"></canvas>
@@ -277,11 +277,22 @@
         <div class="mel-note-editor" id="melNoteEditor">
           <div class="mel-note-name" id="melNoteName">Выбери ноту на сетке</div>
           <label class="mel-field">Слог <input type="text" id="melSyllable" maxlength="8" placeholder="ма" disabled></label>
+          <button class="btn-secondary" id="melNoteUp" onclick="melShiftSelected(1)" disabled title="Поднять ноту на ступень лада выше">▲ Выше</button>
+          <button class="btn-secondary" id="melNoteDown" onclick="melShiftSelected(-1)" disabled title="Опустить ноту на ступень лада ниже">▼ Ниже</button>
           <button class="btn-danger" id="melDeleteNote" onclick="melDeleteSelected()" disabled>Удалить ноту</button>
         </div>
 
+        <div class="mel-text-block">
+          <textarea id="melTextInput" class="mel-text-input" rows="3" placeholder="Вставь текст песни — он разобьётся на слоги и ляжет на ноты по порядку. Дальше двигай каждый слог вверх и вниз."></textarea>
+          <div class="mel-text-actions">
+            <button class="btn-secondary" onclick="melSplitTextToNotes()">✂️ Разбить текст на слоги</button>
+            <button class="btn-secondary" onclick="melClearText()">Очистить текст</button>
+            <span class="mel-word-status" id="melTextStatus"></span>
+          </div>
+        </div>
+
         <div class="mel-word-row">
-          <input type="text" id="melWordInput" class="mel-word-input" placeholder="Слово целиком: молоко">
+          <input type="text" id="melWordInput" class="mel-word-input" placeholder="Одно слово: молоко">
           <button class="btn-secondary" onclick="melApplyWord()">Разложить по нотам</button>
           <span class="mel-word-status" id="melWordStatus"></span>
         </div>
@@ -318,7 +329,7 @@
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261203-5"></script>
 <script src="js/game.js?v=20261203-5"></script>
-<script src="js/melody.js?v=20261203-13"></script>
+<script src="js/melody.js?v=20261203-16"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
 </html>
