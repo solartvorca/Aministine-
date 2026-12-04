@@ -1,0 +1,954 @@
+"use strict";
+
+/* ===== МЕЛОДИЯ: две страницы друг над другом =====
+   Задняя страница — аккорды, передняя — мелодия.
+   Аккорды видны полосой над нотами, чтобы писать мелодию по гармонии.
+   Мелодию и аккорды можно сохранить в MIDI и загрузить из MIDI. */
+
+const MEL_STEPS = 16;          // шагов (четвертей) в редакторе
+const MEL_BARS = 4;            // такта по 4 шага
+const MEL_BEATS = 4;           // шагов в такте
+const MEL_DIVISION = 480;      // тиков MIDI на четверть
+const MEL_COL_W = 44;          // ширина шага на экране
+const MEL_ROW_H = 20;          // высота строки нот
+const MEL_TOP_MIDI = 83;       // Си 5-й октавы — верхняя строка
+const MEL_BOTTOM_MIDI = 60;    // До 4-й октавы — нижняя строка
+const MEL_ROWS = MEL_TOP_MIDI - MEL_BOTTOM_MIDI + 1;
+
+const MEL_KEY_NAMES = ['До', 'До♯', 'Ре', 'Ми♭', 'Ми', 'Фа', 'Фа♯', 'Соль', 'Ля♭', 'Ля', 'Си♭', 'Си'];
+const MEL_NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const MEL_BLACK_PCS = [1, 3, 6, 8, 10];
+
+const MEL_MODES = {
+  major:      { name: 'Мажор',           steps: [0, 2, 4, 5, 7, 9, 11] },
+  minor:      { name: 'Минор',           steps: [0, 2, 3, 5, 7, 8, 10] },
+  dorian:     { name: 'Дорийский',       steps: [0, 2, 3, 5, 7, 9, 10] },
+  phrygian:   { name: 'Фригийский',      steps: [0, 1, 3, 5, 7, 8, 10] },
+  lydian:     { name: 'Лидийский',       steps: [0, 2, 4, 6, 7, 9, 11] },
+  mixolydian: { name: 'Миксолидийский',  steps: [0, 2, 4, 5, 7, 9, 10] },
+  locrian:    { name: 'Локрийский',      steps: [0, 1, 3, 5, 6, 8, 10] }
+};
+
+const MEL_ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+
+let melBPM = 100;
+let melKey = 0;                 // 0 = До
+let melMode = 'major';
+let melMelody = [];             // { step, midi, syllable }
+let melChords = [];             // { degree } или { pc, quality }
+let melPage = 'melody';
+let melSelected = null;
+let melPlaying = false;
+let melTimer = null;
+let melCurrentStep = -1;
+
+/* ===== СОСТОЯНИЕ ===== */
+
+function melSaveState() {
+  LS.set('melody_state_v1', JSON.stringify({
+    bpm: melBPM, key: melKey, mode: melMode,
+    melody: melMelody, chords: melChords
+  }));
+}
+
+function melLoadState() {
+  const raw = LS.get('melody_state_v1', '');
+  if (raw) {
+    try {
+      const s = JSON.parse(raw);
+      if (s && typeof s === 'object') {
+        if (typeof s.bpm === 'number') melBPM = Math.min(220, Math.max(40, s.bpm));
+        if (typeof s.key === 'number') melKey = ((s.key % 12) + 12) % 12;
+        if (s.mode && MEL_MODES[s.mode]) melMode = s.mode;
+        if (Array.isArray(s.melody)) {
+          melMelody = s.melody.filter(function (n) {
+            return n && typeof n.step === 'number' && typeof n.midi === 'number';
+          }).map(function (n) {
+            return { step: Math.max(0, Math.min(MEL_STEPS - 1, n.step | 0)), midi: n.midi | 0, syllable: String(n.syllable || '') };
+          });
+        }
+        if (Array.isArray(s.chords)) {
+          melChords = s.chords.slice(0, MEL_BARS).map(function (c) {
+            if (!c) return null;
+            if (typeof c.degree === 'number') return { degree: ((c.degree % 7) + 7) % 7 };
+            if (typeof c.pc === 'number') return { pc: ((c.pc % 12) + 12) % 12, quality: c.quality || 'maj' };
+            return null;
+          });
+        }
+      }
+    } catch (e) { console.warn('Мелодия: не удалось прочитать сохранение', e); }
+  }
+  while (melChords.length < MEL_BARS) melChords.push(null);
+  if (!melChords.some(Boolean)) {
+    [0, 5, 3, 4].forEach(function (d, i) { melChords[i] = { degree: d }; });
+  }
+}
+
+/* ===== ЛАД И АККОРДЫ ===== */
+
+function melScalePcs() {
+  return MEL_MODES[melMode].steps.map(function (s) { return (melKey + s) % 12; });
+}
+
+/* Трезвучия на ступенях лада */
+function melDiatonicChords() {
+  const sc = MEL_MODES[melMode].steps;
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const rootSemi = sc[i];
+    const thirdSemi = sc[(i + 2) % 7] + ((i + 2) >= 7 ? 12 : 0);
+    const fifthSemi = sc[(i + 4) % 7] + ((i + 4) >= 7 ? 12 : 0);
+    const quality = (thirdSemi - rootSemi === 4) ? 'maj' : ((fifthSemi - rootSemi === 6) ? 'dim' : 'min');
+    out.push({ degree: i, pc: (melKey + rootSemi) % 12, quality: quality });
+  }
+  return out;
+}
+
+function melChordInfo(chord) {
+  if (!chord) return null;
+  let pc = chord.pc;
+  let quality = chord.quality || 'maj';
+  if (typeof chord.degree === 'number') {
+    const d = melDiatonicChords()[chord.degree] || null;
+    if (!d) return null;
+    pc = d.pc;
+    quality = d.quality;
+  }
+  if (typeof pc !== 'number') return null;
+  const third = quality === 'dim' ? 3 : (quality === 'min' ? 3 : 4);
+  const fifth = quality === 'dim' ? 6 : 7;
+  return {
+    pc: pc,
+    quality: quality,
+    pcs: [pc, (pc + third) % 12, (pc + fifth) % 12],
+    label: MEL_KEY_NAMES[pc] + (quality === 'min' ? 'm' : (quality === 'dim' ? 'dim' : ''))
+  };
+}
+
+/* ===== РИСОВАНИЕ ===== */
+
+function melInit() {
+  if (window.__melReady) return;
+  window.__melReady = true;
+  melLoadState();
+  melFillSelects();
+  melRenderAll();
+  const fileInput = document.getElementById('melMidiFile');
+  if (fileInput) fileInput.addEventListener('change', melHandleFile);
+  const tempo = document.getElementById('melTempo');
+  if (tempo) {
+    tempo.value = melBPM;
+    tempo.addEventListener('input', function () {
+      const v = parseInt(tempo.value, 10);
+      if (isNaN(v)) return;
+      melBPM = Math.min(220, Math.max(40, v));
+      melSaveState();
+    });
+  }
+  const syllable = document.getElementById('melSyllable');
+  if (syllable) {
+    syllable.addEventListener('input', function () {
+      if (!melSelected) return;
+      melSelected.syllable = syllable.value.slice(0, 8);
+      melSaveState();
+      melRefreshLabels();
+    });
+  }
+}
+
+function melFillSelects() {
+  const keySel = document.getElementById('melKey');
+  if (keySel) {
+    keySel.innerHTML = '';
+    MEL_KEY_NAMES.forEach(function (name, i) {
+      const o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = name;
+      keySel.appendChild(o);
+    });
+    keySel.value = String(melKey);
+  }
+  const modeSel = document.getElementById('melMode');
+  if (modeSel) {
+    modeSel.innerHTML = '';
+    Object.keys(MEL_MODES).forEach(function (id) {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = MEL_MODES[id].name;
+      modeSel.appendChild(o);
+    });
+    modeSel.value = melMode;
+  }
+}
+
+function melRenderAll() {
+  melRenderGhost();
+  melRenderRoll();
+  melRenderKeyboard();
+  melRenderChordGrid();
+  melRenderKaraoke();
+  melRenderEditor();
+  melRenderScaleHint();
+}
+
+function melShowPage(page) {
+  melPage = page === 'chords' ? 'chords' : 'melody';
+  const melodyPage = document.getElementById('melPageMelody');
+  const chordsPage = document.getElementById('melPageChords');
+  if (melodyPage) melodyPage.style.display = melPage === 'melody' ? 'block' : 'none';
+  if (chordsPage) chordsPage.style.display = melPage === 'chords' ? 'block' : 'none';
+  const tabM = document.getElementById('melTabMelody');
+  const tabC = document.getElementById('melTabChords');
+  if (tabM) tabM.classList.toggle('active', melPage === 'melody');
+  if (tabC) tabC.classList.toggle('active', melPage === 'chords');
+  if (melPage === 'chords') {
+    melRenderKeyboard();
+    melRenderChordGrid();
+  } else {
+    melRenderGhost();
+    melRenderRoll();
+    melRenderKaraoke();
+  }
+}
+
+function melRenderScaleHint() {
+  const names = MEL_MODES[melMode].steps.map(function (s) { return MEL_KEY_NAMES[(melKey + s) % 12]; });
+  const chordList = melDiatonicChords().map(function (c) {
+    const info = melChordInfo({ degree: c.degree });
+    return MEL_ROMAN[c.degree] + ' ' + (info ? info.label : '');
+  });
+  const el = document.getElementById('melScaleHint');
+  if (el) {
+    el.innerHTML = '<strong>' + MEL_KEY_NAMES[melKey] + ' ' + MEL_MODES[melMode].name.toLowerCase() + ':</strong> ' +
+      names.join(' – ') + '<br><span class="mel-hint-small">Аккорды лада: ' + chordList.join(', ') + '</span>';
+  }
+}
+
+function melRenderGhost() {
+  const ghost = document.getElementById('melChordGhost');
+  if (!ghost) return;
+  ghost.innerHTML = '';
+  ghost.style.paddingLeft = '46px';
+  for (let bar = 0; bar < MEL_BARS; bar++) {
+    const info = melChordInfo(melChords[bar]);
+    const block = document.createElement('div');
+    block.className = 'mel-ghost-block' + (info ? '' : ' empty');
+    block.style.width = (MEL_COL_W * MEL_BEATS) + 'px';
+    block.textContent = info ? (MEL_ROMAN[melChords[bar] && typeof melChords[bar].degree === 'number' ? melChords[bar].degree : 0] + ' · ' + info.label) : '—';
+    if (info && typeof melChords[bar].degree === 'number') {
+      block.textContent = MEL_ROMAN[melChords[bar].degree] + ' · ' + info.label;
+    }
+    block.title = 'Аккорд такта ' + (bar + 1) + ' — правится на странице «Аккорды»';
+    block.addEventListener('click', function () { melShowPage('chords'); });
+    ghost.appendChild(block);
+  }
+}
+
+function melRenderRoll() {
+  const roll = document.getElementById('melRoll');
+  if (!roll) return;
+  roll.innerHTML = '';
+  const scalePcs = melScalePcs();
+  for (let midi = MEL_TOP_MIDI; midi >= MEL_BOTTOM_MIDI; midi--) {
+    const row = document.createElement('div');
+    row.className = 'mel-row';
+    const pc = midi % 12;
+
+    const label = document.createElement('div');
+    label.className = 'mel-row-label';
+    label.textContent = MEL_NOTE_NAMES[pc] + (Math.floor(midi / 12) - 1);
+    if (MEL_BLACK_PCS.indexOf(pc) >= 0) label.classList.add('black');
+    if (scalePcs.indexOf(pc) >= 0) label.classList.add('in-scale');
+    row.appendChild(label);
+
+    const cells = document.createElement('div');
+    cells.className = 'mel-cells';
+    for (let step = 0; step < MEL_STEPS; step++) {
+      const cell = document.createElement('div');
+      cell.className = 'mel-cell';
+      cell.dataset.step = String(step);
+      cell.dataset.midi = String(midi);
+      if (MEL_BLACK_PCS.indexOf(pc) >= 0) cell.classList.add('black-row');
+      if (scalePcs.indexOf(pc) >= 0) cell.classList.add('in-scale');
+      if (step % MEL_BEATS === 0) cell.classList.add('bar-start');
+      const note = melNoteAt(step, midi);
+      if (note) {
+        cell.classList.add('on');
+        cell.textContent = note.syllable || '♪';
+        if (note === melSelected) cell.classList.add('sel');
+      }
+      cell.addEventListener('click', function () { melCellClick(step, midi); });
+      cells.appendChild(cell);
+    }
+    row.appendChild(cells);
+    roll.appendChild(row);
+  }
+}
+
+function melRenderKeyboard() {
+  const kb = document.getElementById('melKeyboard');
+  if (!kb) return;
+  kb.innerHTML = '';
+  const scalePcs = melScalePcs();
+  const activeBar = melCurrentStep >= 0 ? Math.floor(melCurrentStep / MEL_BEATS) : 0;
+  const chord = melChordInfo(melChords[activeBar]);
+  const chordPcs = chord ? chord.pcs : [];
+
+  const whites = [];
+  for (let o = 0; o < 2; o++) {
+    [0, 2, 4, 5, 7, 9, 11].forEach(function (pc) { whites.push({ pc: pc, oct: o }); });
+  }
+  const whiteWrap = document.createElement('div');
+  whiteWrap.className = 'mel-keys-white';
+  const whiteW = 100 / whites.length;
+  whites.forEach(function (w) {
+    const key = document.createElement('div');
+          key.className = 'mel-key white';
+      key.dataset.pc = String(w.pc);
+      key.textContent = MEL_NOTE_NAMES[w.pc] + (4 + w.oct);
+    if (scalePcs.indexOf(w.pc) >= 0) key.classList.add('in-scale');
+    if (chordPcs.indexOf(w.pc) >= 0) key.classList.add('chord-tone');
+    key.addEventListener('click', function () {
+      melTone(60 + 12 * w.oct + w.pc, 1.2, 0.16);
+      melPreviewKey(w.pc);
+    });
+    whiteWrap.appendChild(key);
+  });
+  kb.appendChild(whiteWrap);
+
+  for (let o = 0; o < 2; o++) {
+    [1, 3, 6, 8, 10].forEach(function (pc) {
+      const whiteIndex = [0, 2, 4, 5, 7, 9, 11].filter(function (p) { return p < pc; }).length;
+      const key = document.createElement('div');
+      key.className = 'mel-key black';
+      key.dataset.pc = String(pc);
+      key.style.left = ((whiteIndex + o * 7) * whiteW) + '%';
+      key.style.width = (whiteW * 0.62) + '%';
+      if (scalePcs.indexOf(pc) >= 0) key.classList.add('in-scale');
+      if (chordPcs.indexOf(pc) >= 0) key.classList.add('chord-tone');
+      key.addEventListener('click', function () {
+        melTone(60 + 12 * o + pc, 1.2, 0.16);
+        melPreviewKey(pc);
+      });
+      kb.appendChild(key);
+    });
+  }
+}
+
+function melPreviewKey(pc) {
+  const kb = document.getElementById('melKeyboard');
+  if (!kb) return;
+  kb.querySelectorAll('.mel-key').forEach(function (k) {
+    k.classList.toggle('pressed', k.dataset.pc === String(pc));
+  });
+  setTimeout(function () {
+    kb.querySelectorAll('.mel-key.pressed').forEach(function (k) { k.classList.remove('pressed'); });
+  }, 250);
+}
+
+function melRenderChordGrid() {
+  const grid = document.getElementById('melChordGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  const palette = melDiatonicChords();
+  for (let bar = 0; bar < MEL_BARS; bar++) {
+    const block = document.createElement('div');
+    block.className = 'mel-chord-block';
+
+    const title = document.createElement('div');
+    title.className = 'mel-chord-title';
+    title.textContent = 'Такт ' + (bar + 1);
+    block.appendChild(title);
+
+    const sel = document.createElement('select');
+    sel.className = 'mel-chord-select';
+    const none = document.createElement('option');
+    none.value = '-1';
+    none.textContent = '— нет —';
+    sel.appendChild(none);
+
+    const current = melChords[bar];
+    palette.forEach(function (c) {
+      const info = melChordInfo({ degree: c.degree });
+      const o = document.createElement('option');
+      o.value = String(c.degree);
+      o.textContent = MEL_ROMAN[c.degree] + ' · ' + (info ? info.label : '');
+      sel.appendChild(o);
+    });
+    if (!current) sel.value = '-1';
+    else if (typeof current.degree === 'number') sel.value = String(current.degree);
+    else sel.value = '-1';
+
+    sel.addEventListener('change', function () {
+      const v = parseInt(sel.value, 10);
+      melChords[bar] = (v < 0) ? null : { degree: v };
+      melStop();
+      melSaveState();
+      melRenderAll();
+    });
+    block.appendChild(sel);
+
+    const info = melChordInfo(current);
+    const notes = document.createElement('div');
+    notes.className = 'mel-chord-notes';
+    notes.textContent = info ? info.pcs.map(function (pc) { return MEL_NOTE_NAMES[pc]; }).join(' · ') : '';
+    block.appendChild(notes);
+
+    grid.appendChild(block);
+  }
+}
+
+function melRenderKaraoke() {
+  const bar = document.getElementById('melKaraoke');
+  if (!bar) return;
+  bar.innerHTML = '';
+  const notes = melMelody.slice().sort(function (a, b) { return a.step - b.step; });
+  if (!notes.length) {
+    bar.innerHTML = '<span class="mel-karaoke-empty">Нажимай на клетки — появятся ноты. Слоги вводи ниже.</span>';
+    return;
+  }
+  notes.forEach(function (n) {
+    const span = document.createElement('span');
+    span.className = 'mel-syll';
+    span.dataset.step = String(n.step);
+    span.textContent = n.syllable || '♪';
+    bar.appendChild(span);
+  });
+}
+
+function melRenderEditor() {
+  const wrap = document.getElementById('melNoteEditor');
+  if (!wrap) return;
+  const nameEl = document.getElementById('melNoteName');
+  const sylEl = document.getElementById('melSyllable');
+  const delBtn = document.getElementById('melDeleteNote');
+  if (!melMelody.length) {
+    if (nameEl) nameEl.textContent = 'Ноты пока нет';
+  }
+  const note = melSelected && melMelody.indexOf(melSelected) >= 0 ? melSelected : null;
+  if (note) {
+    if (nameEl) nameEl.textContent = 'Нота: ' + MEL_NOTE_NAMES[note.midi % 12] + (Math.floor(note.midi / 12) - 1) + ' · шаг ' + (note.step + 1);
+    if (sylEl) {
+      sylEl.disabled = false;
+      if (document.activeElement !== sylEl) sylEl.value = note.syllable || '';
+    }
+    if (delBtn) delBtn.disabled = false;
+  } else {
+    if (nameEl) nameEl.textContent = 'Выбери ноту на сетке';
+    if (sylEl) { sylEl.disabled = true; sylEl.value = ''; }
+    if (delBtn) delBtn.disabled = true;
+  }
+}
+
+function melRefreshLabels() {
+  const roll = document.getElementById('melRoll');
+  if (roll) {
+    roll.querySelectorAll('.mel-cell.on').forEach(function (cell) {
+      const step = parseInt(cell.dataset.step, 10);
+      const midi = parseInt(cell.dataset.midi, 10);
+      const note = melNoteAt(step, midi);
+      if (note) cell.textContent = note.syllable || '♪';
+    });
+  }
+  melRenderKaraoke();
+}
+
+/* ===== РЕДАКТИРОВАНИЕ ===== */
+
+function melNoteAt(step, midi) {
+  for (let i = 0; i < melMelody.length; i++) {
+    if (melMelody[i].step === step && melMelody[i].midi === midi) return melMelody[i];
+  }
+  return null;
+}
+
+function melCellClick(step, midi) {
+  const existing = melNoteAt(step, midi);
+  if (existing) {
+    melSelected = existing;
+  } else {
+    const note = { step: step, midi: midi, syllable: '' };
+    melMelody.push(note);
+    melSelected = note;
+    melTone(midi, 0.7, 0.15);
+  }
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+}
+
+function melDeleteSelected() {
+  if (!melSelected) return;
+  const i = melMelody.indexOf(melSelected);
+  if (i >= 0) melMelody.splice(i, 1);
+  melSelected = null;
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+}
+
+function melClearMelody() {
+  if (!melMelody.length) return;
+  if (!confirm('Убрать все ноты мелодии?')) return;
+  melMelody = [];
+  melSelected = null;
+  melSaveState();
+  melRenderAll();
+}
+
+function melClearChords() {
+  if (!confirm('Убрать все аккорды?')) return;
+  melChords = [null, null, null, null];
+  melSaveState();
+  melRenderAll();
+}
+
+function melSetKey(value) {
+  const v = parseInt(value, 10);
+  if (isNaN(v)) return;
+  melKey = ((v % 12) + 12) % 12;
+  melSaveState();
+  melRenderAll();
+  melRenderScaleHint();
+}
+
+function melSetMode(value) {
+  if (!MEL_MODES[value]) return;
+  melMode = value;
+  melSaveState();
+  melRenderAll();
+}
+
+/* Раскладываем слово на слоги и раздаём их нотам по порядку */
+function melSplitSyllables(word) {
+  const w = String(word || '').toLowerCase().replace(/[^а-яё]/g, '');
+  if (!w) return [];
+  const groups = w.match(/[^аеёиоуыэюя]*[аеёиоуыэюя]+/g);
+  return groups || [w];
+}
+
+function melApplyWord() {
+  const input = document.getElementById('melWordInput');
+  const status = document.getElementById('melWordStatus');
+  const syllables = melSplitSyllables(input ? input.value : '');
+  if (!syllables.length) {
+    if (status) status.textContent = 'Впиши слово русскими буквами.';
+    return;
+  }
+  const notes = melMelody.slice().sort(function (a, b) {
+    return a.step - b.step || a.midi - b.midi;
+  });
+  if (!notes.length) {
+    if (status) status.textContent = 'Сначала поставь ноты на сетке.';
+    return;
+  }
+  notes.forEach(function (n, i) { n.syllable = syllables[i] || ''; });
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+  if (status) status.textContent = 'Слогов: ' + syllables.length + ' — разложены по ' + notes.length + ' нотам.';
+}
+
+/* ===== ЗВУК ===== */
+
+function melTone(midi, durSec, vol, type) {
+  if (!midi) return;
+  try { initAudioEngine(); } catch (e) { return; }
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const length = durSec || 0.6;
+  const now = audioCtx.currentTime;
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(vol || 0.15, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + length);
+  gain.connect(analyserNode);
+  const osc = audioCtx.createOscillator();
+  osc.type = type || 'triangle';
+  osc.frequency.setValueAtTime(midiToFreq(midi), now);
+  osc.connect(gain);
+  osc.start(now);
+  osc.stop(now + length + 0.05);
+  setTimeout(function () {
+    try { osc.disconnect(); gain.disconnect(); } catch (e) {}
+  }, (length + 0.4) * 1000);
+  if (window.__vizHold) window.__vizHold(length * 1000 + 150);
+}
+
+/* ===== ПРОИГРЫВАНИЕ ===== */
+
+function melTogglePlay() {
+  if (melPlaying) { melStop(); return; }
+  melPlay();
+}
+
+function melPlay() {
+  if (melPlaying) return;
+  melPlaying = true;
+  melCurrentStep = -1;
+  const btn = document.getElementById('melPlayBtn');
+  if (btn) btn.textContent = '⏸ Пауза';
+  const stepMs = 60000 / melBPM;
+
+  function tick() {
+    if (!melPlaying) return;
+    melCurrentStep++;
+    if (melCurrentStep >= MEL_STEPS) { melStop(); return; }
+    melApplyPlayhead(melCurrentStep);
+    melPlayStep(melCurrentStep, stepMs / 1000);
+    melTimer = setTimeout(tick, stepMs);
+  }
+  tick();
+}
+
+function melPlayStep(step, stepSec) {
+  melMelody.forEach(function (n) {
+    if (n.step === step) melTone(n.midi, Math.max(0.18, stepSec * 0.95), 0.18);
+  });
+  if (step % MEL_BEATS === 0) {
+    const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS)]);
+    if (info) {
+      info.pcs.forEach(function (pc) {
+        melTone(48 + pc, stepSec * MEL_BEATS * 0.92, 0.07, 'sine');
+      });
+    }
+  }
+}
+
+function melApplyPlayhead(step) {
+  const roll = document.getElementById('melRoll');
+  const scroll = document.getElementById('melScroll');
+  if (roll) {
+    roll.querySelectorAll('.mel-cell.playing').forEach(function (c) { c.classList.remove('playing'); });
+    roll.querySelectorAll('.mel-cells').forEach(function (cells) {
+      const cell = cells.children[step];
+      if (cell) cell.classList.add('playing');
+    });
+  }
+  if (scroll) {
+    const target = 46 + step * MEL_COL_W - (scroll.clientWidth - MEL_COL_W) / 2;
+    if (scroll.scrollLeft + scroll.clientWidth < 46 + step * MEL_COL_W + MEL_COL_W ||
+        scroll.scrollLeft > 46 + step * MEL_COL_W) {
+      scroll.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+    }
+  }
+  /* Вертикально ведём к звучащей ноте */
+  const notes = melMelody.filter(function (n) { return n.step === step; });
+  if (notes.length && roll) {
+    const midi = notes[0].midi;
+    const rowIndex = MEL_TOP_MIDI - midi;
+    const rowTop = rowIndex * MEL_ROW_H;
+    const rowBottom = rowTop + MEL_ROW_H;
+    if (scroll) {
+      if (rowTop < scroll.scrollTop + 40 || rowBottom > scroll.scrollTop + scroll.clientHeight - 20) {
+        scroll.scrollTo({ top: Math.max(0, rowTop - scroll.clientHeight / 2), behavior: 'smooth' });
+      }
+    }
+  }
+  const karaoke = document.getElementById('melKaraoke');
+  if (karaoke) {
+    karaoke.querySelectorAll('.mel-syll.current').forEach(function (s) { s.classList.remove('current'); });
+    const notesNow = melMelody.filter(function (n) { return n.step === step; });
+    if (notesNow.length) {
+      const sylls = karaoke.querySelectorAll('.mel-syll');
+      const notesSorted = melMelody.slice().sort(function (a, b) { return a.step - b.step; });
+      const idx = notesSorted.indexOf(notesNow[0]);
+      if (sylls[idx]) {
+        sylls[idx].classList.add('current');
+        sylls[idx].scrollIntoView({ block: 'nearest', inline: 'center' });
+      }
+    }
+  }
+}
+
+function melStop() {
+  melPlaying = false;
+  if (melTimer) { clearTimeout(melTimer); melTimer = null; }
+  melCurrentStep = -1;
+  const btn = document.getElementById('melPlayBtn');
+  if (btn) btn.textContent = '▶️ Играть';
+  const roll = document.getElementById('melRoll');
+  if (roll) roll.querySelectorAll('.mel-cell.playing').forEach(function (c) { c.classList.remove('playing'); });
+  const karaoke = document.getElementById('melKaraoke');
+  if (karaoke) karaoke.querySelectorAll('.mel-syll.current').forEach(function (s) { s.classList.remove('current'); });
+}
+
+/* ===== MIDI: ЗАПИСЬ ===== */
+
+function melVlq(n) {
+  const out = [n & 0x7f];
+  n = Math.floor(n / 128);
+  while (n > 0) {
+    out.unshift((n & 0x7f) | 0x80);
+    n = Math.floor(n / 128);
+  }
+  return out;
+}
+
+function melAscii(text) {
+  const out = [];
+  for (let i = 0; i < text.length; i++) out.push(text.charCodeAt(i) & 0x7f);
+  return out;
+}
+
+function melMetaText(type, text) {
+  const bytes = melAscii(text);
+  return [0xFF, type, bytes.length].concat(bytes);
+}
+
+function melBuildTrack(events) {
+  events.sort(function (a, b) { return a.tick - b.tick; });
+  const out = [];
+  let last = 0;
+  events.forEach(function (ev) {
+    out.push.apply(out, melVlq(Math.max(0, ev.tick - last)));
+    last = ev.tick;
+    out.push.apply(out, ev.bytes);
+  });
+  out.push(0x00, 0xFF, 0x2F, 0x00);
+  return out;
+}
+
+function melUint32(n) {
+  return [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+}
+
+function melUint16(n) {
+  return [(n >>> 8) & 0xff, n & 0xff];
+}
+
+function melBuildMidiBytes() {
+  const tempo = Math.round(60000000 / melBPM);
+  const melodyEvents = [
+    { tick: 0, bytes: melMetaText(0x03, 'Melody') },
+    { tick: 0, bytes: [0xFF, 0x51, 0x03, (tempo >> 16) & 0xff, (tempo >> 8) & 0xff, tempo & 0xff] },
+    { tick: 0, bytes: [0xFF, 0x58, 0x04, 4, 2, 24, 8] }
+  ];
+  melMelody.slice().sort(function (a, b) { return a.step - b.step; }).forEach(function (n) {
+    const start = n.step * MEL_DIVISION;
+    const dur = Math.round(MEL_DIVISION * 0.92);
+    melodyEvents.push({ tick: start, bytes: [0x90, n.midi & 0x7f, 100] });
+    melodyEvents.push({ tick: start + dur, bytes: [0x80, n.midi & 0x7f, 0] });
+  });
+
+  const chordEvents = [
+    { tick: 0, bytes: melMetaText(0x03, 'Chords') }
+  ];
+  for (let bar = 0; bar < MEL_BARS; bar++) {
+    const info = melChordInfo(melChords[bar]);
+    if (!info) continue;
+    const start = bar * MEL_BEATS * MEL_DIVISION;
+    const dur = Math.round(MEL_BEATS * MEL_DIVISION * 0.95);
+    info.pcs.forEach(function (pc) {
+      const midi = 48 + pc;
+      chordEvents.push({ tick: start, bytes: [0x91, midi & 0x7f, 80] });
+      chordEvents.push({ tick: start + dur, bytes: [0x81, midi & 0x7f, 0] });
+    });
+  }
+
+  const track1 = melBuildTrack(melodyEvents);
+  const track2 = melBuildTrack(chordEvents);
+  let out = [].concat(
+    melAscii('MThd'), melUint32(6), melUint16(1), melUint16(2), melUint16(MEL_DIVISION),
+    melAscii('MTrk'), melUint32(track1.length)
+  );
+  out = out.concat(track1);
+  out = out.concat(melAscii('MTrk'), melUint32(track2.length));
+  out = out.concat(track2);
+  return new Uint8Array(out);
+}
+
+function melExportMidi() {
+  try {
+    const bytes = melBuildMidiBytes();
+    const blob = new Blob([bytes], { type: 'audio/midi' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'melody-' + MEL_NOTE_NAMES[melKey] + '-' + melBPM + 'bpm.mid';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+    const st = document.getElementById('melStatus');
+    if (st) st.textContent = 'MIDI-файл сохранён: ' + bytes.length + ' байт.';
+  } catch (e) {
+    console.error('MIDI export failed', e);
+    const st = document.getElementById('melStatus');
+    if (st) st.textContent = 'Не удалось сохранить MIDI: ' + e.message;
+  }
+}
+
+/* ===== MIDI: ЧТЕНИЕ ===== */
+
+function melParseMidi(buffer) {
+  const data = new Uint8Array(buffer);
+  let p = 0;
+  function str(len) {
+    let s = '';
+    for (let i = 0; i < len; i++) s += String.fromCharCode(data[p + i]);
+    p += len;
+    return s;
+  }
+  function u32() { const v = (data[p] << 24) | (data[p + 1] << 16) | (data[p + 2] << 8) | data[p + 3]; p += 4; return v >>> 0; }
+  function u16() { const v = (data[p] << 8) | data[p + 1]; p += 2; return v; }
+
+  if (str(4) !== 'MThd') throw new Error('Это не MIDI-файл');
+  const headerLen = u32();
+  const format = u16();
+  const trackCount = u16();
+  const division = u16();
+  p = 8 + headerLen;
+
+  const notes = [];
+  let bpm = null;
+
+  for (let t = 0; t < trackCount && p < data.length; t++) {
+    if (str(4) !== 'MTrk') break;
+    const trackLen = u32();
+    const end = p + trackLen;
+    let tick = 0;
+    let status = 0;
+    const active = {};
+
+    while (p < end) {
+      let delta = 0;
+      let b;
+      do {
+        b = data[p++];
+        delta = (delta << 7) | (b & 0x7f);
+      } while (b & 0x80);
+      tick += delta;
+
+      let byte = data[p];
+      if (byte & 0x80) { status = byte; p++; }
+      if (status === 0xFF) {
+        const type = data[p++];
+        let len = 0;
+        let b2;
+        do {
+          b2 = data[p++];
+          len = (len << 7) | (b2 & 0x7f);
+        } while (b2 & 0x80);
+        if (type === 0x51 && len === 3) {
+          const micro = (data[p] << 16) | (data[p + 1] << 8) | data[p + 2];
+          if (micro > 0) bpm = Math.round(60000000 / micro);
+        }
+        p += len;
+      } else if (status === 0xF0 || status === 0xF7) {
+        let len = 0;
+        let b2;
+        do {
+          b2 = data[p++];
+          len = (len << 7) | (b2 & 0x7f);
+        } while (b2 & 0x80);
+        p += len;
+      } else {
+        const type = status & 0xF0;
+        const channel = status & 0x0F;
+        if (type === 0x90 || type === 0x80) {
+          const note = data[p++];
+          const vel = data[p++];
+          if (type === 0x90 && vel > 0) {
+            active[channel + ':' + note] = { tick: tick, note: note };
+          } else if (active[channel + ':' + note]) {
+            const started = active[channel + ':' + note];
+            notes.push({ tick: started.tick, note: note, dur: Math.max(1, tick - started.tick), channel: channel });
+            delete active[channel + ':' + note];
+          }
+        } else if (type === 0xC0 || type === 0xD0) {
+          p += 1;
+        } else {
+          p += 2;
+        }
+      }
+    }
+    p = end;
+  }
+
+  if (format === 2) console.warn('MIDI формата 2: беру только первую часть');
+  Object.keys(notes).length;
+  return { division: division || MEL_DIVISION, bpm: bpm, notes: notes };
+}
+
+function melImportClick() {
+  const input = document.getElementById('melMidiFile');
+  if (input) input.click();
+}
+
+function melHandleFile(e) {
+  const file = e.target && e.target.files ? e.target.files[0] : null;
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function () {
+    try {
+      const parsed = melParseMidi(reader.result);
+      melApplyImport(parsed);
+    } catch (err) {
+      console.error(err);
+      const st = document.getElementById('melStatus');
+      if (st) st.textContent = 'Не получилось прочитать MIDI: ' + err.message;
+    }
+    e.target.value = '';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function melApplyImport(parsed) {
+  const status = document.getElementById('melStatus');
+  if (parsed.bpm) {
+    melBPM = Math.min(220, Math.max(40, parsed.bpm));
+    const tempo = document.getElementById('melTempo');
+    if (tempo) tempo.value = melBPM;
+  }
+  const quarter = Math.max(1, parsed.division || MEL_DIVISION);
+  const channel0 = parsed.notes.filter(function (n) { return n.channel === 0; });
+  const channel1 = parsed.notes.filter(function (n) { return n.channel === 1; });
+  const melodySource = channel0.length ? channel0 : parsed.notes;
+  const chordSource = channel1.length ? channel1 : parsed.notes;
+
+  if (melPage === 'chords') {
+    for (let bar = 0; bar < MEL_BARS; bar++) {
+      const from = bar * MEL_BEATS * quarter;
+      const to = (bar + 1) * MEL_BEATS * quarter;
+      const inBar = chordSource.filter(function (n) { return n.tick >= from && n.tick < to; });
+      if (!inBar.length) { melChords[bar] = null; continue; }
+      inBar.sort(function (a, b) { return a.note - b.note; });
+      const root = inBar[0].note;
+      const pcs = inBar.map(function (n) { return n.note % 12; });
+      const hasMajor = pcs.indexOf((root + 4) % 12) >= 0;
+      const hasMinor = pcs.indexOf((root + 3) % 12) >= 0;
+      const hasDim = pcs.indexOf((root + 6) % 12) >= 0;
+      melChords[bar] = {
+        pc: root % 12,
+        quality: hasMajor ? 'maj' : (hasMinor && hasDim ? 'dim' : (hasMinor ? 'min' : 'maj'))
+      };
+    }
+    melSaveState();
+    melRenderAll();
+    if (status) status.textContent = 'Аккорды загружены из MIDI (' + parsed.notes.length + ' нот).';
+    return;
+  }
+
+  const seen = {};
+  const imported = [];
+  melodySource.slice().sort(function (a, b) { return a.tick - b.tick; }).forEach(function (n) {
+    const step = Math.round(n.tick / quarter);
+    if (step < 0 || step >= MEL_STEPS) return;
+    const key = step + ':' + n.note;
+    if (seen[key]) return;
+    seen[key] = true;
+    imported.push({ step: step, midi: n.note, syllable: '' });
+  });
+  if (!imported.length) {
+    if (status) status.textContent = 'В этом MIDI нет нот для мелодии.';
+    return;
+  }
+  melMelody = imported;
+  melSelected = null;
+  melSaveState();
+  melRenderAll();
+  if (status) status.textContent = 'Мелодия загружена из MIDI: ' + imported.length + ' нот. Слоги можно вписать вручную.';
+}

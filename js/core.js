@@ -15,9 +15,9 @@ const LS = {
 };
 
 function switchApp(app){
-  const apps=['vechnoe','combinator','rhymes','game'];
-  const ids={vechnoe:'appVechnoe',combinator:'appCombinator',rhymes:'appRhymes',game:'appGame'};
-  const navIds={vechnoe:'navVechnoe',combinator:'navCombinator',rhymes:'navRhymes',game:'navGame'};
+  const apps=['vechnoe','combinator','rhymes','game','melody'];
+  const ids={vechnoe:'appVechnoe',combinator:'appCombinator',rhymes:'appRhymes',game:'appGame',melody:'appMelody'};
+  const navIds={vechnoe:'navVechnoe',combinator:'navCombinator',rhymes:'navRhymes',game:'navGame',melody:'navMelody'};
   for(const a of apps){
     const el = document.getElementById(ids[a]);
     if(el) el.style.display=(a===app)?'block':'none';
@@ -40,6 +40,9 @@ function switchApp(app){
   } else if(typeof stopBreathing==='function'){
     stopBreathing();
   }
+  /* Мелодия: при уходе со страницы останавливаем проигрывание */
+  if(app!=='melody' && typeof melStop==='function') melStop();
+  if(app==='melody' && typeof melInit==='function') melInit();
 }
 
 /* ===== НАДЁЖНОЕ СОХРАНЕНИЕ СЛОВАРЕЙ =====

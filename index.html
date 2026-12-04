@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
 <link rel="stylesheet" href="css/game.css?v=20261203-5">
+<link rel="stylesheet" href="css/melody.css?v=20261203-7">
 </head>
 <body>
 <canvas id="solfVisualizer"></canvas>
@@ -41,6 +42,7 @@
     <button id="navCombinator" onclick="switchApp('combinator')">🔧 Комбинатор Слов</button>
     <button id="navRhymes" onclick="switchApp('rhymes')">🎭 Рифмы</button>
     <button id="navGame" onclick="switchApp('game')">🎲 Угадай Букву</button>
+    <button id="navMelody" onclick="switchApp('melody')">🎼 Мелодия</button>
   </div>
 
   <!-- VECHNOE -->
@@ -236,6 +238,70 @@
       </div>
     </div>
   </div>
+
+  <!-- MELODY: аккорды сзади, мелодия спереди -->
+  <div id="appMelody">
+    <h1 class="gradient-text">🎼 Мелодия</h1>
+    <p class="hint" style="text-align:center;">Две страницы друг над другом: сзади — аккорды, спереди — мелодия. Каждой ноте можно дать слог, проиграть песню и сохранить её в MIDI.</p>
+
+    <div class="panel mel-panel">
+      <div class="mel-tabs">
+        <button class="mel-tab active" id="melTabMelody" onclick="melShowPage('melody')">🎵 Мелодия (перед)</button>
+        <button class="mel-tab" id="melTabChords" onclick="melShowPage('chords')">🎹 Аккорды (зад)</button>
+      </div>
+
+      <div class="mel-transport">
+        <button class="btn-primary" id="melPlayBtn" onclick="melTogglePlay()">▶️ Играть</button>
+        <button class="btn-secondary" onclick="melStop()">⏹ Стоп</button>
+        <label class="mel-field">Темп <input type="number" id="melTempo" value="100" min="40" max="220"></label>
+        <label class="mel-field">Тональность <select id="melKey" onchange="melSetKey(this.value)"></select></label>
+        <label class="mel-field">Лад <select id="melMode" onchange="melSetMode(this.value)"></select></label>
+      </div>
+      <div class="mel-transport">
+        <button class="btn-secondary" onclick="melExportMidi()">💾 Сохранить MIDI</button>
+        <button class="btn-secondary" onclick="melImportClick()">📂 Загрузить MIDI в эту страницу</button>
+        <input type="file" id="melMidiFile" accept=".mid,.midi,audio/midi" hidden>
+      </div>
+      <div class="mel-status" id="melStatus"></div>
+
+      <div class="mel-karaoke" id="melKaraoke"></div>
+
+      <div id="melPageMelody">
+        <div class="mel-scroll" id="melScroll">
+          <div class="mel-inner">
+            <div class="mel-ghost-row" id="melChordGhost"></div>
+            <div class="mel-roll" id="melRoll"></div>
+          </div>
+        </div>
+
+        <div class="mel-note-editor" id="melNoteEditor">
+          <div class="mel-note-name" id="melNoteName">Выбери ноту на сетке</div>
+          <label class="mel-field">Слог <input type="text" id="melSyllable" maxlength="8" placeholder="ма" disabled></label>
+          <button class="btn-danger" id="melDeleteNote" onclick="melDeleteSelected()" disabled>Удалить ноту</button>
+        </div>
+
+        <div class="mel-word-row">
+          <input type="text" id="melWordInput" class="mel-word-input" placeholder="Слово целиком: молоко">
+          <button class="btn-secondary" onclick="melApplyWord()">Разложить по нотам</button>
+          <span class="mel-word-status" id="melWordStatus"></span>
+        </div>
+
+        <div class="mel-actions">
+          <button class="btn-secondary" onclick="melClearMelody()">🗑 Очистить мелодию</button>
+        </div>
+      </div>
+
+      <div id="melPageChords" style="display:none;">
+        <div class="mel-scale-hint" id="melScaleHint"></div>
+        <div class="mel-keyboard" id="melKeyboard"></div>
+        <div class="mel-chord-grid" id="melChordGrid"></div>
+        <div class="mel-actions">
+          <button class="btn-secondary" onclick="melClearChords()">🗑 Очистить аккорды</button>
+        </div>
+        <p class="hint">Клавиши подсвечивают ноты выбранного лада и тональности. Нажми на клавишу — услышишь ноту. Полоса аккордов видна и на странице мелодии.</p>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="modal-overlay" id="valueModal"><div class="modal-content">
@@ -252,6 +318,7 @@
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261203-5"></script>
 <script src="js/game.js?v=20261203-5"></script>
+<script src="js/melody.js?v=20261203-7"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
 </html>
