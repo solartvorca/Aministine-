@@ -13,8 +13,10 @@ const MEL_DIVISION = 480;      // тиков MIDI на четверть
 const MEL_COL_W = 44;          // ширина шага на экране
 const MEL_ROW_H = 24;          // высота строки нот
 const MEL_TOP_MIDI = 83;       // Си 5-й октавы — верхняя строка
-const MEL_BOTTOM_MIDI = 60;    // До 4-й октавы — нижняя строка
-const MEL_ROWS = MEL_TOP_MIDI - MEL_BOTTOM_MIDI + 1;
+const MEL_BOTTOM_MIDI = 60;    // До 4-й октавы — нижняя строка по умолчанию
+/* Нижняя граница сетки: опускается, если в мелодии есть ноты ниже.
+   Так загруженный MIDI с низкими нотами тоже видно. */
+let melLowMidi = MEL_BOTTOM_MIDI;
 
 const MEL_KEY_NAMES = ['До', 'До♯', 'Ре', 'Ми♭', 'Ми', 'Фа', 'Фа♯', 'Соль', 'Ля♭', 'Ля', 'Си♭', 'Си'];
 const MEL_NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -86,6 +88,14 @@ function melLoadState() {
     [0, 5, 3, 4].forEach(function (d, i) { melChords[i] = { degree: d }; });
   }
   melFitSteps();
+  melFitRange();
+}
+
+/* Опускаем нижнюю границу сетки, если есть низкие ноты */
+function melFitRange() {
+  let low = MEL_BOTTOM_MIDI;
+  melMelody.forEach(function (n) { if (n.midi < low) low = n.midi; });
+  melLowMidi = Math.max(24, Math.min(MEL_BOTTOM_MIDI, Math.floor(low / 12) * 12));
 }
 
 /* Подгоняем длину мелодии под самую дальнюю ноту */
@@ -294,7 +304,7 @@ function melRenderRoll() {
   if (!roll) return;
   roll.innerHTML = '';
   const scalePcs = melScalePcs();
-  for (let midi = MEL_TOP_MIDI; midi >= MEL_BOTTOM_MIDI; midi--) {
+  for (let midi = MEL_TOP_MIDI; midi >= melLowMidi; midi--) {
     const row = document.createElement('div');
     row.className = 'mel-row';
     const pc = midi % 12;
@@ -545,7 +555,7 @@ function melCellClick(step, midi) {
 function melShiftSelected(dir) {
   if (!melSelected) return;
   const scalePcs = melScalePcs();
-  const limit = dir > 0 ? MEL_TOP_MIDI : MEL_BOTTOM_MIDI;
+  const limit = dir > 0 ? MEL_TOP_MIDI : melLowMidi;
   let target = null;
   for (let m = melSelected.midi + dir; (dir > 0 ? m <= limit : m >= limit); m += dir) {
     if (scalePcs.indexOf(((m % 12) + 12) % 12) >= 0) { target = m; break; }
@@ -1203,8 +1213,17 @@ function melApplyImport(parsed) {
     return;
   }
   melMelody = imported;
-  melSelected = null;
+  melFitSteps();
+  melFitRange();
+  imported.sort(function (a, b) { return a.step - b.step; });
+  melSelected = imported[0] || null;
   melSaveState();
   melRenderAll();
-  if (status) status.textContent = 'Мелодия загружена из MIDI: ' + imported.length + ' нот. Слоги можно вписать вручную.';
+  melScrollToSelected();
+  const lowNote = melMelody.reduce(function (m, n) { return Math.min(m, n.midi); }, 127);
+  if (status) {
+    status.textContent = 'Мелодия загружена из MIDI: ' + imported.length + ' нот, нижняя нота ' +
+      MEL_NOTE_NAMES[lowNote % 12] + (Math.floor(lowNote / 12) - 1) +
+      '. Сетка расширена вниз, слоги можно вписать вручную.';
+  }
 }
