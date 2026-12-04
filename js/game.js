@@ -151,6 +151,7 @@ ALPHABET.forEach(function(letter, i){ LETTER_NOTE[letter] = GAME_NOTE_BASE + i; 
 /* Пентатоника (До Ре Ми Соль Ля) — без резких полутонов */
 const PENTATONIC_CLASSES = [0, 2, 4, 7, 9];
 let lastGameLetter = null;
+let recentGameLetters = [];
 
 function loadGameSoundMode(){
   const saved = LS.get('game_sound', 'notes');
@@ -190,9 +191,12 @@ function nextHarmonicLetter(prev){
   const prevMidi = LETTER_NOTE[prev];
   const near = ALPHABET.filter(function(l){
     const d = Math.abs(LETTER_NOTE[l] - prevMidi);
-    return l !== prev && d >= 2 && d <= 4;
+    return recentGameLetters.indexOf(l) < 0 && d >= 2 && d <= 7;
   });
-  if (!near.length) return getRandomItem(ALPHABET);
+  if (!near.length){
+    const pool = ALPHABET.filter(function(l){ return recentGameLetters.indexOf(l) < 0; });
+    return getRandomItem(pool.length ? pool : ALPHABET);
+  }
   const sweet = near.filter(function(l){
     return PENTATONIC_CLASSES.indexOf(LETTER_NOTE[l] % 12) >= 0;
   });
@@ -284,6 +288,8 @@ function startNewGame() {
   // Берём букву, а из неё — число, цвет и форму: так Нейро-Код совпадает с таблицей
   currentGameLetter = nextHarmonicLetter(lastGameLetter);
   lastGameLetter = currentGameLetter;
+  recentGameLetters.push(currentGameLetter);
+  if (recentGameLetters.length > 2) recentGameLetters.shift();
   currentGameNumber = NEURO_VALUES[currentGameLetter] || 1;
   const color = NEURO_COLORS[currentGameNumber];
   const shape = NEURO_SHAPES[currentGameLetter] || 'circle';
