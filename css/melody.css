@@ -593,6 +593,8 @@ body.mel-dragging{
   text-align:center;
   color:var(--mel-dim);
 }
+.mel-hold-row{display:flex;gap:6px;}
+.mel-hold-row .mel-hold-btn{flex:1;}
 .mel-hold-btn:hover{background:rgba(255,255,255,0.12);}
 .mel-hold-btn:active{transform:scale(0.98);}
 

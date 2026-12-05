@@ -1329,6 +1329,23 @@ function melOpenHoldPanel(note, x, y) {
     menu.appendChild(btn);
   });
 
+  const subPitch = document.createElement('div');
+  subPitch.className = 'mel-hold-sub';
+  subPitch.textContent = 'Вся мелодия — по высоте';
+  menu.appendChild(subPitch);
+
+  const pitchRow = document.createElement('div');
+  pitchRow.className = 'mel-hold-row';
+  [[1, '⬆ Выше'], [-1, '⬇ Ниже']].forEach(function (item) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mel-hold-btn';
+    btn.textContent = item[1];
+    btn.addEventListener('click', function () { melShiftAllPitch(item[0]); });
+    pitchRow.appendChild(btn);
+  });
+  menu.appendChild(pitchRow);
+
   document.body.appendChild(menu);
   melHoldMenu = menu;
 
@@ -1345,6 +1362,53 @@ function melOpenHoldPanel(note, x, y) {
   menu.style.top = top + 'px';
 
   melTone(note.midi, 0.35, 0.12);
+}
+
+/* Двигаем ВСЮ мелодию на шаг вверх или вниз по выбранному ладу.
+   Шаг — по нотам лада (как кнопки «Выше»/«Ниже» у одной ноты). */
+const MEL_LOW_LIMIT = 24;       /* ниже До 1-й октавы не опускаемся */
+
+function melShiftAllPitch(dir) {
+  melCloseHoldMenu();
+  const st = document.getElementById('melStatus');
+  if (!dir) return;
+  if (!melMelody.length) {
+    if (st) st.textContent = 'Мелодия пустая — сдвигать нечего.';
+    return;
+  }
+  const scalePcs = melScalePcs();
+  const targets = [];
+  for (let i = 0; i < melMelody.length; i++) {
+    const n = melMelody[i];
+    let target = null;
+    for (let m = n.midi + dir; (dir > 0 ? m <= MEL_TOP_MIDI : m >= MEL_LOW_LIMIT); m += dir) {
+      if (scalePcs.indexOf(((m % 12) + 12) % 12) >= 0) { target = m; break; }
+    }
+    if (target === null) {
+      if (st) st.textContent = dir > 0 ? 'Выше двигать уже некуда.' : 'Ниже двигать уже некуда.';
+      return;
+    }
+    targets.push(target);
+  }
+  /* две ноты не должны попасть в одну клетку */
+  const seen = {};
+  for (let i = 0; i < melMelody.length; i++) {
+    const key = melMelody[i].step + ':' + targets[i];
+    if (seen[key]) {
+      if (st) st.textContent = 'На одном шаге ноты сойдутся в одну строку — сдвиг отменён.';
+      return;
+    }
+    seen[key] = true;
+  }
+  melMelody.forEach(function (n, i) { n.midi = targets[i]; });
+  melFitRange();
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+  if (melSelected) melScrollToSelected();
+  if (st) st.textContent = 'Вся мелодия сдвинута на шаг ' + (dir > 0 ? 'выше.' : 'ниже.');
+  melTone(targets[0], 0.35, 0.12);
 }
 
 /* Сдвигаем на один шаг только ту часть мелодии, что идёт ПОСЛЕ нажатой ноты.
