@@ -110,7 +110,10 @@ async function importRhymeData(parsed){
   }
   if(!db) return importRhymeFailed('в файле не найден словарь рифм. Нужен файл, сохранённый кнопкой «Экспорт словаря рифм».');
   const normKey=w=>String(w).normalize('NFC').replace(/\u0301/g,'').toLowerCase().trim();
-  pushDictHistory('Импорт словаря рифм');
+  pushDictHistory('Импорт словаря рифм',{
+    rhymeKeys:Object.keys(db).map(normKey),
+    groupIds:groups?Object.keys(groups):[]
+  });
   const before=Object.keys(rhymeDatabase).length;
   let added=0,updated=0,skipped=0;
   const gidNew='g_import_'+Date.now();
@@ -181,22 +184,40 @@ async function processRhymeText(text){
   }
   if (!parsed.length){ alert('Слова не распознаны'); return; }
 
-  pushDictHistory(`Загрузка ${parsed.length} слов в рифмы`);
-
   const newGroupId = 'g_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+  /* Новые слова попадают в группу слов с тем же rhymePart, а не в отдельную
+     «пустую» группу — иначе ранее добавленное слово рифм к ним не видит. */
+  const partGroup = {};
+  for (const w in rhymeDatabase){
+    const rp = rhymeDatabase[w] && rhymeDatabase[w].rhymePart;
+    if (rp && !partGroup[rp]) partGroup[rp] = rhymeDatabase[w].groupId;
+  }
+  const plan = parsed.map(p => {
+    const ex = rhymeDatabase[p.word];
+    const gid = (ex && ex.groupId) || (p.rhymePart && partGroup[p.rhymePart]) || newGroupId;
+    return { p, gid };
+  });
+  const touchedGroups = Array.from(new Set(plan.map(x => x.gid)));
+  pushDictHistory(`Загрузка ${parsed.length} слов в рифмы`, {
+    rhymeKeys: parsed.map(p => p.word),
+    wordKeys: parsed.map(p => p.word),
+    groupIds: touchedGroups
+  });
+
   const newWords = [];
-  for (const p of parsed){
+  for (const { p, gid } of plan){
     const ex = rhymeDatabase[p.word];
     rhymeDatabase[p.word] = {
       value: p.value,
       stress: p.stress || (ex && ex.stress) || null,
       syllables: p.syllables || (ex && ex.syllables) || null,
       rhymePart: p.rhymePart || (ex && ex.rhymePart) || null,
-      groupId: (ex && ex.groupId) || newGroupId
+      groupId: gid
     };
     if (!ex) newWords.push(p.word);
+    const g = rhymeGroups[gid] || (rhymeGroups[gid] = []);
+    if (g.indexOf(p.word) === -1) g.push(p.word);
   }
-  rhymeGroups[newGroupId] = newWords;
 
   for (const p of parsed){
     if (!wordDatabase[p.word] || typeof wordDatabase[p.word] === 'number'){
@@ -222,11 +243,32 @@ async function processRhymeText(text){
   updateDictUndoButtons();
 }
 
+/* Хвост слова от последней гласной до конца: «отец» → «ец», «морковь» → «овь».
+   Нужен для слов без ударения: у них нет rhymePart, и раньше они находили рифмы
+   только внутри той загрузки, где были добавлены. */
+const rhymeTailCache = new Map();
+function rhymeTailOf(w){
+  const word=String(w||'').toLowerCase();
+  let tail=rhymeTailCache.get(word);
+  if (tail !== undefined) return tail;
+  const m = word.match(/[аеёиоуыэюя][^аеёиоуыэюя]*$/);
+  tail = m ? m[0] : '';
+  rhymeTailCache.set(word, tail);
+  return tail;
+}
 function findRhymesForWord(word){
   const key = (word||'').toLowerCase().normalize('NFC').replace(/\u0301/g,'').replace(/[^а-яё]/g,'');
   if (!key) return { word: key, rhymes: [] };
   const entry = rhymeDatabase[key];
   const rhymes = new Set();
+  /* Общий хвост ищем всегда — даже если слово добавлено в другой загрузке */
+  const tail = rhymeTailOf(key);
+  if (tail.length >= 2){
+    for (const w in rhymeDatabase){
+      if (w === key) continue;
+      if (rhymeTailOf(w) === tail) rhymes.add(w);
+    }
+  }
   if (entry){
     if (entry.groupId && rhymeGroups[entry.groupId]){
       for (const w of rhymeGroups[entry.groupId]) if (w !== key) rhymes.add(w);
@@ -398,10 +440,43 @@ let dictHistory=[];
 let dictHistoryChars=0;
 let dictHistoryBusy=false;
 function snapshotDictionaries(){return{wordDatabase:JSON.parse(JSON.stringify(wordDatabase)),rhymeDatabase:JSON.parse(JSON.stringify(rhymeDatabase)),rhymeGroups:JSON.parse(JSON.stringify(rhymeGroups))};}
-/* Снимок всего словаря перед каждым действием — тяжёлая штука. На телефоне
-   десятки таких копий переполняли память и вкладка перезагружалась (казалось,
-   что словарь сбросился). Теперь история ограничена и по размеру, а не только
-   по количеству действий. */
-function pushDictHistory(label){if(dictHistoryBusy)return;try{const snap=snapshotDictionaries();let size=0;try{size=JSON.stringify(snap).length;}catch(e){size=0;}if(size>DICT_HISTORY_MAX_CHARS){/* словарь огромный: вторая копия его в памяти только мешает работе */return;}dictHistory.push({label,...snap,ts:Date.now(),_size:size});dictHistoryChars+=size;while(dictHistory.length>DICT_HISTORY_MAX||(dictHistoryChars>DICT_HISTORY_MAX_CHARS&&dictHistory.length>1)){const old=dictHistory.shift();dictHistoryChars-=old&&old._size||0;}updateDictUndoButtons();}catch(e){console.error('pushDictHistory:',e);}}
+function dictCloneEntry(v){ return v===undefined||v===null ? null : JSON.parse(JSON.stringify(v)); }
+/* Запись истории для загрузки/импорта: запоминаем только те слова и группы,
+   которые это действие меняет. Раньше при большом словаре снимок не влезал
+   в лимит и отмена молча не записывалась — кнопка оставалась мёртвой. */
+function makeDictDelta(keys, groupIds){
+  const rec={kind:'delta',rhyme:{},word:{},groups:{}};
+  const uk=Array.from(new Set(keys||[])).filter(Boolean);
+  for(const k of uk){ rec.rhyme[k]=dictCloneEntry(rhymeDatabase[k]); rec.word[k]=dictCloneEntry(wordDatabase[k]); }
+  for(const g of Array.from(new Set(groupIds||[])).filter(Boolean)) rec.groups[g]=dictCloneEntry(rhymeGroups[g]);
+  return rec;
+}
+/* Снимок всего словаря перед действием — тяжёлая штука. На телефоне десятки
+   таких копий переполняли память. Там, где известно, что именно меняется,
+   пишем маленькую запись-разницу; полный снимок остаётся для редких действий. */
+function pushDictHistory(label,opts){if(dictHistoryBusy)return;try{let rec;if(opts&&(opts.rhymeKeys||opts.wordKeys||opts.groupIds)){rec=makeDictDelta([].concat(opts.rhymeKeys||[],opts.wordKeys||[]),opts.groupIds||[]);}else{const snap=snapshotDictionaries();rec={kind:'snapshot',...snap};}let size=0;try{size=JSON.stringify(rec).length;}catch(e){size=0;}if(size>DICT_HISTORY_MAX_CHARS&&rec.kind==='snapshot'){/* словарь огромный: вторая копия его в памяти только мешает работе */return;}rec._size=size;dictHistory.push({label,...rec,ts:Date.now()});dictHistoryChars+=size;while(dictHistory.length>DICT_HISTORY_MAX||(dictHistoryChars>DICT_HISTORY_MAX_CHARS&&dictHistory.length>1)){const old=dictHistory.shift();dictHistoryChars-=old&&old._size||0;}updateDictUndoButtons();}catch(e){console.error('pushDictHistory:',e);}}
 function updateDictUndoButtons(){const btns=[document.getElementById('rhymeUndoBtn'),document.getElementById('rhymeUndoBtn2')];const has=dictHistory.length>0;for(const b of btns){if(!b)continue;b.disabled=!has;b.textContent=has?`↩️ Отменить: ${dictHistory[dictHistory.length-1].label} (${dictHistory.length})`:'↩️ Отменить действие со словарём';}}
-function undoDictionaryAction(){if(!dictHistory.length){alert('Нечего отменять.');return;}const last=dictHistory.pop();dictHistoryChars-=last&&last._size||0;dictHistoryBusy=true;try{wordDatabase=last.wordDatabase||{};rhymeDatabase=last.rhymeDatabase||{};rhymeGroups=last.rhymeGroups||{};saveDatabase();saveRhymeDatabase();updateRhymeDbInfo();updateInfoAndSuggestions();updateRhymeSuggestions();const status=document.getElementById('rhymeLoadStatus');if(status){status.textContent=`↩️ Отменено: «${last.label}».`;status.style.color='var(--accent)';}}finally{dictHistoryBusy=false;updateDictUndoButtons();}}
+function undoDictionaryAction(){
+  if(!dictHistory.length){alert('Нечего отменять.');return;}
+  const last=dictHistory.pop();
+  dictHistoryChars-=last&&last._size||0;
+  dictHistoryBusy=true;
+  try{
+    if(last.kind==='delta'){
+      for(const k in last.rhyme){ if(last.rhyme[k]===null) delete rhymeDatabase[k]; else rhymeDatabase[k]=last.rhyme[k]; }
+      for(const k in last.word){ if(last.word[k]===null) delete wordDatabase[k]; else wordDatabase[k]=last.word[k]; }
+      for(const g in last.groups){ if(last.groups[g]===null) delete rhymeGroups[g]; else rhymeGroups[g]=last.groups[g]; }
+    }else{
+      wordDatabase=last.wordDatabase||{};
+      rhymeDatabase=last.rhymeDatabase||{};
+      rhymeGroups=last.rhymeGroups||{};
+    }
+    saveDatabase();
+    saveRhymeDatabase();
+    updateRhymeDbInfo();
+    updateInfoAndSuggestions();
+    updateRhymeSuggestions();
+    const status=document.getElementById('rhymeLoadStatus');
+    if(status){status.textContent=`↩️ Отменено: «${last.label}».`;status.style.color='var(--accent)';}
+  }finally{dictHistoryBusy=false;updateDictUndoButtons();}
+}
