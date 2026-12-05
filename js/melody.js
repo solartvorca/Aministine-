@@ -210,6 +210,7 @@ function melInit() {
     melSetLoopRange(from ? from.value : loopTo.value, loopTo.value);
   });
   melUpdateLoopUI();
+  melUpdatePauseFab();
   /* Сразу показываем средний регистр, где обычно пишется мелодия.
      Через задержку — чтобы размеры сетки уже были посчитаны. */
   setTimeout(function () {
@@ -391,7 +392,11 @@ function melRenderRoll() {
         const cover = melNoteCover(step, midi);
         if (cover) {
           cell.classList.add('tail');
-          if (step === cover.step + (cover.len || 1) - 1) cell.classList.add('tail-end');
+          if (step === cover.step + (cover.len || 1) - 1) {
+            /* на последней клетке хвоста пишем длину — видно, что нота удлинена */
+            cell.classList.add('tail-end');
+            cell.textContent = String(cover.len || 1);
+          }
           if (cover === melSelected) cell.classList.add('sel');
         }
       }
@@ -893,6 +898,8 @@ function melScrollToSelected() {
 
 /* ===== ПЕРЕТАСКИВАНИЕ НОТ ===== */
 let melDrag = null;
+/* Прокрутка сетки пальцем или мышью: тянем за пустое место, где нет нот */
+let melPan = null;
 
 function melInitDrag() {
   const roll = document.getElementById('melRoll');
@@ -924,7 +931,13 @@ function melDragStart(e) {
       if (note) cell = anyCell;
     }
   }
-  if (!note || !cell) return;
+  if (!note || !cell) {
+    /* Пустое место — не нота, а «холст»: тянем и сдвигаем сетку в любую сторону */
+    const sc = document.getElementById('melScroll');
+    if (!sc) return;
+    melPan = { sc: sc, x: e.clientX, y: e.clientY, left: sc.scrollLeft, top: sc.scrollTop, moved: false };
+    return;
+  }
   melDrag = {
     note: note,
     startX: e.clientX,
@@ -936,7 +949,18 @@ function melDragStart(e) {
 }
 
 function melDragMove(e) {
-  if (melHold && melHold.editing) { melDrag = null; return; }
+  if (melHold && melHold.editing) { melDrag = null; melPan = null; return; }
+  if (melPan) {
+    const px = e.clientX - melPan.x;
+    const py = e.clientY - melPan.y;
+    if (!melPan.moved && Math.sqrt(px * px + py * py) < 5) return;
+    if (e.cancelable) e.preventDefault();
+    melPan.moved = true;
+    document.body.classList.add('mel-panning');
+    melPan.sc.scrollLeft = melPan.left - px;
+    melPan.sc.scrollTop = melPan.top - py;
+    return;
+  }
   if (!melDrag) return;
   const dx = e.clientX - melDrag.startX;
   const dy = e.clientY - melDrag.startY;
@@ -964,6 +988,14 @@ function melDragMove(e) {
 }
 
 function melDragEnd(e) {
+  if (melPan) {
+    const panned = melPan.moved;
+    melPan = null;
+    document.body.classList.remove('mel-panning');
+    /* после прокрутки не считаем отпускание пальца кликом по клетке */
+    if (panned) window.__melDropAt = Date.now();
+    return;
+  }
   if (!melDrag) return;
   if (melHold && melHold.editing) { melDrag = null; return; }
   const drag = melDrag;
@@ -1535,6 +1567,21 @@ function melTone(midi, durSec, vol, type) {
 
 /* ===== ПРОИГРЫВАНИЕ ===== */
 
+/* Кнопка в углу: одна и та же и включает, и останавливает мелодию.
+   Видна всё время, пока открыт режим «Мелодия». */
+function melUpdatePauseFab() {
+  const fab = document.getElementById('melPauseFab');
+  if (!fab) return;
+  const panel = document.getElementById('appMelody');
+  const onMelody = !panel || panel.style.display !== 'none';
+  fab.style.display = onMelody ? 'flex' : 'none';
+  fab.textContent = melPlaying ? '⏸' : '▶';
+  const label = melPlaying ? 'Пауза' : 'Играть мелодию';
+  fab.setAttribute('aria-label', label);
+  fab.title = label;
+  fab.classList.toggle('is-playing', !!melPlaying);
+}
+
 function melTogglePlay() {
   if (melPlaying) { melStop(); return; }
   melPlay();
@@ -1547,8 +1594,7 @@ function melPlay() {
   melCurrentStep = first ? first.start - 1 : -1;
   const btn = document.getElementById('melPlayBtn');
   if (btn) btn.textContent = '⏸ Пауза';
-  const fab = document.getElementById('melPauseFab');
-  if (fab) fab.style.display = 'flex';
+  melUpdatePauseFab();
   const stepMs = 60000 / melBPM;
 
   function tick() {
@@ -1631,8 +1677,7 @@ function melStop() {
   melCurrentStep = -1;
   const btn = document.getElementById('melPlayBtn');
   if (btn) btn.textContent = '▶️ Играть';
-  const fab = document.getElementById('melPauseFab');
-  if (fab) fab.style.display = 'none';
+  melUpdatePauseFab();
   const roll = document.getElementById('melRoll');
   if (roll) roll.querySelectorAll('.mel-cell.playing').forEach(function (c) { c.classList.remove('playing'); });
   const karaoke = document.getElementById('melKaraoke');

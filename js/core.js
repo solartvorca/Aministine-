@@ -43,6 +43,8 @@ function switchApp(app){
   /* Мелодия: при уходе со страницы останавливаем проигрывание */
   if(app!=='melody' && typeof melStop==='function') melStop();
   if(app==='melody' && typeof melInit==='function') melInit();
+  /* Кнопка «играть/пауза» в углу показывается только в режиме мелодии */
+  if(typeof melUpdatePauseFab==='function') melUpdatePauseFab();
 }
 
 /* ===== НАДЁЖНОЕ СОХРАНЕНИЕ СЛОВАРЕЙ =====
