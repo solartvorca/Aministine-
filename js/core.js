@@ -15,9 +15,9 @@ const LS = {
 };
 
 function switchApp(app){
-  const apps=['vechnoe','combinator','rhymes','game','digits','melody'];
-  const ids={vechnoe:'appVechnoe',combinator:'appCombinator',rhymes:'appRhymes',game:'appGame',digits:'appDigits',melody:'appMelody'};
-  const navIds={vechnoe:'navVechnoe',combinator:'navCombinator',rhymes:'navRhymes',game:'navGame',digits:'navDigits',melody:'navMelody'};
+  const apps=['vechnoe','combinator','rhymes','game','digits','melody','singer'];
+  const ids={vechnoe:'appVechnoe',combinator:'appCombinator',rhymes:'appRhymes',game:'appGame',digits:'appDigits',melody:'appMelody',singer:'appSinger'};
+  const navIds={vechnoe:'navVechnoe',combinator:'navCombinator',rhymes:'navRhymes',game:'navGame',digits:'navDigits',melody:'navMelody',singer:'navSinger'};
   for(const a of apps){
     const el = document.getElementById(ids[a]);
     if(el) el.style.display=(a===app)?'block':'none';
@@ -43,6 +43,8 @@ function switchApp(app){
   /* Мелодия: при уходе со страницы останавливаем проигрывание */
   if(app!=='melody' && typeof melStop==='function') melStop();
   if(app==='digits' && typeof dtInit==='function') dtInit();
+  if(app!=='singer' && typeof sgStop==='function') sgStop();
+  if(app==='singer' && typeof sgInit==='function') sgInit();
   if(app==='melody' && typeof melInit==='function') melInit();
   /* Кнопка «играть/пауза» в углу показывается только в режиме мелодии */
   if(typeof melUpdatePauseFab==='function') melUpdatePauseFab();

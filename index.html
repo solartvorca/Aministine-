@@ -8,8 +8,9 @@
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
 <link rel="stylesheet" href="css/game.css?v=20261206-3">
-<link rel="stylesheet" href="css/digits.css?v=20261206-2">
+<link rel="stylesheet" href="css/digits.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261205-5">
+<link rel="stylesheet" href="css/singer.css?v=20261206-1">
 </head>
 <body>
 <canvas id="solfVisualizer"></canvas>
@@ -45,6 +46,7 @@
     <button id="navGame" onclick="switchApp('game')">🎲 Угадай Букву</button>
     <button id="navDigits" onclick="switchApp('digits')">🔢 Строки и Цифры</button>
     <button id="navMelody" onclick="switchApp('melody')">🎼 Мелодия</button>
+    <button id="navSinger" onclick="switchApp('singer')">🎹 Слоги на нотах</button>
   </div>
 
   <!-- VECHNOE -->
@@ -288,7 +290,7 @@
   <!-- DIGITS: одна строка текста и цифры букв -->
   <div id="appDigits">
     <h1 class="gradient-text">🔢 Строки и Цифры</h1>
-    <p class="hint" style="text-align:center;">На экране одна строка. У каждой буквы есть своё число по таблице перевода чисел в буквы (Ч=8, И=1, С=1, Т=2…). Нажимай цифры по порядку букв, чтобы дойти до конца строки. Пройденная буква зеленеет, текущая подсвечена.</p>
+    <p class="hint" style="text-align:center;">На экране одна строка. У каждой буквы есть своё число по таблице перевода чисел в буквы (Ч=8, И=1, С=1, Т=2…). Нажимай цифры по порядку букв, чтобы дойти до конца строки. Пройденная буква зеленеет, текущая подсвечена. Звук можно выбрать: частоты вознесения, квинтовый круг с аккордом на каждую цифру или ноты лада в своей тональности.</p>
 
     <div class="panel dt-panel">
       <div class="dt-top">
@@ -313,6 +315,21 @@
         <button class="sound-mode-chip dt-keys" data-keys="digits" onclick="dtSetKeys(false)" title="На клавишах цифры и их частоты вознесения">1️⃣ Цифры</button>
         <button class="sound-mode-chip dt-keys" data-keys="letters" onclick="dtSetKeys(true)" title="На клавишах сами буквы строки">🔤 Буквы</button>
       </div>
+
+      <div class="dt-row">
+        <span class="game-sound-label">Звук:</span>
+        <button class="sound-mode-chip dt-sound" data-sound="solf" onclick="dtSetSound('solf')" title="Девять частот вознесения — как раньше">🕉 Частоты</button>
+        <button class="sound-mode-chip dt-sound" data-sound="circle" onclick="dtSetSound('circle')" title="Каждой цифре свой аккорд; цифры идут по квинтовому кругу">🎡 Квинтовый круг</button>
+        <button class="sound-mode-chip dt-sound" data-sound="scale" onclick="dtSetSound('scale')" title="Цифры — ступени лада в выбранной тональности">🎼 Ноты лада</button>
+      </div>
+
+      <div class="dt-row dt-harmony-row" id="dtHarmonyRow">
+        <label class="dt-field">Тональность <select id="dtHKey" onchange="dtSetKey(this.value)"></select></label>
+        <label class="dt-field">Лад <select id="dtHMode" onchange="dtSetMode(this.value)"></select></label>
+        <button class="sound-mode-chip dt-dice" onclick="dtDice()" title="Случайная тональность и лад">🎲 Кубик</button>
+      </div>
+
+      <div class="dt-harmony" id="dtHarmony"></div>
 
       <div class="dt-actions">
         <button class="btn-secondary" onclick="dtResetLine('Строка с начала.')">↺ С начала строки</button>
@@ -434,6 +451,37 @@
     <button class="mel-redo-fab" id="melRedoFab" onclick="melRedo()" disabled aria-label="Вернуть вперёд" title="Вернуть вперёд">↪</button>
     <button class="mel-pause-fab" id="melPauseFab" onclick="melTogglePlay()" aria-label="Играть мелодию" title="Играть мелодию" style="display:none;">⏸</button>
   </div>
+
+  <!-- SINGER: слоги падают на клавиши -->
+  <div id="appSinger">
+    <h1 class="gradient-text">🎹 Слоги на нотах</h1>
+    <p class="hint" style="text-align:center;">Слог летит кружком на свою клавишу. Когда кружок коснётся золотой линии — нажми эту клавишу и держи, пока кольцо не замкнётся: кольцо и есть длительность ноты. Мелодия ждёт твоего нажатия и сама дальше не идёт.</p>
+
+    <div class="panel sg-panel">
+      <div class="sg-hud" id="sgHud"></div>
+      <div class="sg-strip" id="sgStrip"></div>
+
+      <div class="sg-stage" id="sgStage">
+        <div class="sg-column" id="sgColumn"></div>
+        <div class="sg-line"><span>нажми здесь</span></div>
+        <div class="sg-bubble" id="sgBubble"><span class="sg-bubble-text" id="sgBubbleText">ма</span></div>
+      </div>
+
+      <div class="sg-keys" id="sgKeys"></div>
+      <div class="sg-hint" id="sgHint"></div>
+
+      <div class="sg-actions">
+        <button class="btn-primary" id="sgRunBtn" onclick="sgToggleRun()">▶ Начать</button>
+        <button class="btn-secondary" onclick="sgRestart()">⏮ С начала</button>
+        <button class="btn-secondary" onclick="switchApp('melody')">🎼 Мелодия</button>
+      </div>
+
+      <div class="sg-empty" id="sgEmpty" style="display:none;">
+        <p>В мелодии пока нет нот, поэтому играть нечего. Открой «🎼 Мелодия», вставь текст песни и нажми «✂️ Разбить текст на слоги», потом расставь высоту нот — игра возьмёт эту мелодию вместе со слогами и их длиной.</p>
+        <button class="btn-primary" onclick="switchApp('melody')">Открыть «Мелодию»</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="modal-overlay" id="valueModal"><div class="modal-content">
@@ -451,7 +499,8 @@
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261206-4"></script>
 <script src="js/melody.js?v=20261205-5"></script>
-<script src="js/digits.js?v=20261206-2"></script>
+<script src="js/digits.js?v=20261206-7"></script>
+<script src="js/singer.js?v=20261206-1"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
 </html>
