@@ -226,6 +226,116 @@
   padding: 10px 24px;
 }
 
+/* ===== РЕЖИМЫ ВЫБОРА БУКВ ===== */
+.game-mode-row{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:4px;
+}
+.game-mode-panel{
+  display:none;
+  flex-direction:column;
+  gap:10px;
+  width:100%;
+  max-width:660px;
+  background:var(--soft);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:14px;
+  user-select:text;
+}
+.game-mode-panel.open{display:flex;}
+.game-mode-panel .hint{margin:0;font-size:13px;}
+.game-mode-panel textarea{
+  width:100%;
+  min-height:90px;
+  resize:vertical;
+  font-size:15px;
+  line-height:1.4;
+}
+.game-text-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+.game-text-actions button{
+  width:auto;
+  padding:8px 14px;
+  font-size:13px;
+}
+.game-file-label{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:8px 14px;
+  font-size:13px;
+  font-weight:600;
+  border-radius:12px;
+  border:1px solid rgba(138,180,255,0.3);
+  background:rgba(60,80,140,0.2);
+  color:var(--text-plain);
+  cursor:pointer;
+}
+.game-file-label input{display:none;}
+.game-text-progress{
+  max-height:130px;
+  overflow:auto;
+  padding:10px 12px;
+  border-radius:12px;
+  background:rgba(0,0,0,0.18);
+  border:1px solid var(--border);
+  font-family:Georgia,serif;
+  font-size:16px;
+  line-height:1.5;
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+.game-text-progress:empty{display:none;}
+.gt-char{transition:opacity .2s;}
+.gt-done{opacity:.3;}
+.gt-cur{
+  padding:0 2px;
+  border-radius:5px;
+  background:rgba(138,180,255,0.25);
+  color:var(--accent);
+  font-weight:700;
+  box-shadow:0 0 12px rgba(138,180,255,0.35);
+}
+.game-text-status{
+  font-size:13px;
+  color:var(--text-dim);
+  text-align:center;
+}
+.game-letter-picker{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:6px;
+}
+.game-letter-chip{
+  width:38px;
+  height:38px;
+  padding:0;
+  border-radius:10px;
+  font-size:15px;
+  font-weight:700;
+  background:var(--soft);
+  color:var(--text-plain);
+  border:1px solid var(--border);
+  cursor:pointer;
+  transition:all .2s;
+}
+.game-letter-chip.active{
+  background:rgba(138,180,255,0.28);
+  border-color:var(--accent);
+  color:var(--accent);
+  box-shadow:0 0 12px rgba(138,180,255,0.3);
+}
+
 /* ===== РЕЖИМ МЕДИТАЦИИ ===== */
 .btn-meditation{
   background: rgba(60,80,140,0.35);

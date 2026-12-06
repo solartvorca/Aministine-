@@ -184,26 +184,245 @@ function playGameLetterSound(letter, isCorrect){
   else playGameNote(midi - 24, 0.7, 0.1);
 }
 
-/* Следующая буква выбирается так, чтобы её нота была рядом с предыдущей
-   и попадала в пентатонику — тогда цепочка звучит складно. */
-function nextHarmonicLetter(prev){
-  if (!prev) return getRandomItem(ALPHABET);
-  const prevMidi = LETTER_NOTE[prev];
-  const near = ALPHABET.filter(function(l){
-    const d = Math.abs(LETTER_NOTE[l] - prevMidi);
-    return recentGameLetters.indexOf(l) < 0 && d >= 2 && d <= 7;
-  });
-  if (!near.length){
-    const pool = ALPHABET.filter(function(l){ return recentGameLetters.indexOf(l) < 0; });
-    return getRandomItem(pool.length ? pool : ALPHABET);
+loadGameSoundMode();
+
+/* ===== ОТКУДА БЕРУТСЯ БУКВЫ ДЛЯ ОТГАДЫВАНИЯ =====
+   random — все 33 буквы по очереди: буква не повторится, пока не выпадут все
+   text   — буквы идут строго по порядку из загруженного текста
+   custom — только отмеченные буквы, тоже по очереди без повторов */
+const GAME_MODES = ["random", "text", "custom"];
+let gameMode = "random";
+let letterBag = [];
+let gameTextValue = "";
+let gameTextLetters = [];
+let gameTextPos = 0;
+let customGameLetters = [];
+
+function splitGameTextLetters(text){
+  const out = [];
+  for (let i = 0; i < text.length; i++){
+    const ch = text.charAt(i).toUpperCase();
+    if (ALPHABET.indexOf(ch) >= 0) out.push({ letter: ch, index: i });
   }
-  const sweet = near.filter(function(l){
-    return PENTATONIC_CLASSES.indexOf(LETTER_NOTE[l] % 12) >= 0;
-  });
-  return getRandomItem(sweet.length ? sweet : near);
+  return out;
 }
 
-loadGameSoundMode();
+function loadGameMode(){
+  const saved = LS.get('game_mode', 'random');
+  gameMode = GAME_MODES.indexOf(saved) >= 0 ? saved : 'random';
+  gameTextValue = LS.get('game_text', '') || '';
+  gameTextLetters = splitGameTextLetters(gameTextValue);
+  const savedLetters = LS.get('game_custom_letters', '') || '';
+  customGameLetters = ALPHABET.filter(function(l){ return savedLetters.indexOf(l) >= 0; });
+}
+
+/* Какой набор букв сейчас в игре */
+function gameModePool(){
+  if (gameMode === 'custom' && customGameLetters.length) return customGameLetters.slice();
+  return ALPHABET.slice();
+}
+
+/* Мешок: буквы выпадают по одной, каждая — ровно один раз за круг */
+function nextLetterFromBag(){
+  const pool = gameModePool();
+  letterBag = letterBag.filter(function(l){ return pool.indexOf(l) >= 0; });
+  if (!letterBag.length){
+    letterBag = pool.slice();
+    for (let i = letterBag.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = letterBag[i]; letterBag[i] = letterBag[j]; letterBag[j] = t;
+    }
+  }
+  return letterBag.pop();
+}
+
+/* Следующая буква раунда. Возвращает null, если взять её негде (пустой текст). */
+function nextGameLetter(){
+  if (gameMode === 'text'){
+    if (!gameTextLetters.length) return null;
+    if (gameTextPos >= gameTextLetters.length){
+      gameTextPos = 0;
+      updateGameTextProgress(-1, 'Текст пройден до конца — начинаем его сначала.');
+    }
+    const item = gameTextLetters[gameTextPos];
+    gameTextPos++;
+    updateGameTextProgress(gameTextPos - 1);
+    return item.letter;
+  }
+  return nextLetterFromBag();
+}
+
+/* Показываем кусочек текста вокруг текущей буквы: пройденное гаснет,
+   текущая подсвечивается. */
+function updateGameTextProgress(activeIndex, notice){
+  const box = document.getElementById('gameTextProgress');
+  const status = document.getElementById('gameTextStatus');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!gameTextLetters.length){
+    if (status) status.textContent = notice || 'Текст пока не загружен — вставь его в поле выше и нажми «Взять текст».';
+    return;
+  }
+  const idx = (typeof activeIndex === 'number') ? activeIndex : gameTextPos - 1;
+  const activeItem = idx >= 0 ? gameTextLetters[idx] : null;
+  const target = activeItem ? activeItem.index : -1;
+
+  const map = {};
+  const winStart = Math.max(0, target - 320);
+  const winEnd = Math.min(gameTextValue.length, target + 320);
+  gameTextLetters.forEach(function(item, k){
+    if (item.index >= winStart && item.index < winEnd) map[item.index] = k;
+  });
+
+  const frag = document.createDocumentFragment();
+  if (winStart > 0) frag.appendChild(ellipsisSpan('…'));
+  let currentEl = null;
+  for (let i = winStart; i < winEnd; i++){
+    const span = document.createElement('span');
+    span.className = 'gt-char';
+    span.textContent = gameTextValue.charAt(i);
+    if (Object.prototype.hasOwnProperty.call(map, i)){
+      const k = map[i];
+      if (k === idx){ span.className = 'gt-char gt-cur'; currentEl = span; }
+      else if (k < idx){ span.className = 'gt-char gt-done'; }
+    }
+    frag.appendChild(span);
+  }
+  if (winEnd < gameTextValue.length) frag.appendChild(ellipsisSpan('…'));
+  box.appendChild(frag);
+
+  if (status){
+    status.textContent = notice || ('Буква ' + (idx + 1) + ' из ' + gameTextLetters.length);
+  }
+  if (currentEl){
+    box.scrollTop = Math.max(0, currentEl.offsetTop - box.clientHeight / 2);
+  }
+}
+
+function ellipsisSpan(text){
+  const span = document.createElement('span');
+  span.className = 'gt-char gt-done';
+  span.textContent = text;
+  return span;
+}
+
+function setGameMode(mode){
+  if (GAME_MODES.indexOf(mode) < 0) return;
+  gameMode = mode;
+  LS.set('game_mode', mode);
+  letterBag = [];
+  gameTextPos = 0;
+  applyGameModeUI();
+  updateGameTextProgress(-1);
+  startNewGame();
+}
+
+function applyGameModeUI(){
+  document.querySelectorAll('.game-mode-chip').forEach(function(b){
+    b.classList.toggle('active', b.dataset.gamemode === gameMode);
+  });
+  const textPanel = document.getElementById('gameTextPanel');
+  const lettersPanel = document.getElementById('gameLettersPanel');
+  if (textPanel) textPanel.classList.toggle('open', gameMode === 'text');
+  if (lettersPanel) lettersPanel.classList.toggle('open', gameMode === 'custom');
+}
+
+function applyGameText(){
+  const ta = document.getElementById('gameTextInput');
+  if (!ta) return;
+  gameTextValue = ta.value || '';
+  LS.set('game_text', gameTextValue);
+  gameTextLetters = splitGameTextLetters(gameTextValue);
+  gameTextPos = 0;
+  updateGameTextProgress(-1);
+  if (!gameTextLetters.length){
+    updateGameTextProgress(-1, 'В тексте не нашлось русских букв — проверь текст.');
+    return;
+  }
+  if (gameMode !== 'text') setGameMode('text');
+  else startNewGame();
+}
+
+function clearGameText(){
+  const ta = document.getElementById('gameTextInput');
+  if (ta) ta.value = '';
+  gameTextValue = '';
+  LS.set('game_text', '');
+  gameTextLetters = [];
+  gameTextPos = 0;
+  updateGameTextProgress(-1, 'Текст очищен.');
+}
+
+function loadGameTextFile(input){
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    const ta = document.getElementById('gameTextInput');
+    if (ta) ta.value = String(reader.result || '');
+    applyGameText();
+  };
+  reader.readAsText(file, 'UTF-8');
+  input.value = '';
+}
+
+function renderGameLetterPicker(){
+  const box = document.getElementById('gameLetterPicker');
+  if (!box) return;
+  box.innerHTML = '';
+  ALPHABET.forEach(function(letter){
+    const b = document.createElement('button');
+    b.className = 'game-letter-chip' + (customGameLetters.indexOf(letter) >= 0 ? ' active' : '');
+    b.textContent = letter;
+    b.title = customGameLetters.indexOf(letter) >= 0 ? 'Убрать букву из игры' : 'Добавить букву в игру';
+    b.onclick = function(){ toggleCustomGameLetter(letter); };
+    box.appendChild(b);
+  });
+  const info = document.getElementById('gameLettersInfo');
+  if (info){
+    info.textContent = customGameLetters.length
+      ? 'Отмечено букв: ' + customGameLetters.length + ' — игра будет брать только их, по очереди.'
+      : 'Пока ничего не отмечено — игра возьмёт все буквы.';
+  }
+}
+
+function toggleCustomGameLetter(letter){
+  if (ALPHABET.indexOf(letter) < 0) return;
+  const i = customGameLetters.indexOf(letter);
+  if (i >= 0) customGameLetters.splice(i, 1);
+  else customGameLetters.push(letter);
+  LS.set('game_custom_letters', customGameLetters.join(''));
+  letterBag = [];
+  renderGameLetterPicker();
+  if (gameMode !== 'custom') setGameMode('custom');
+  else startNewGame();
+}
+
+function selectAllGameLetters(){
+  customGameLetters = ALPHABET.slice();
+  LS.set('game_custom_letters', customGameLetters.join(''));
+  letterBag = [];
+  renderGameLetterPicker();
+  if (gameMode !== 'custom') setGameMode('custom');
+  else startNewGame();
+}
+
+function clearGameLetters(){
+  customGameLetters = [];
+  LS.set('game_custom_letters', '');
+  letterBag = [];
+  renderGameLetterPicker();
+  updateGameTextProgress(-1);
+}
+
+(function initGameLetterModes(){
+  loadGameMode();
+  const ta = document.getElementById('gameTextInput');
+  if (ta) ta.value = gameTextValue;
+  applyGameModeUI();
+  renderGameLetterPicker();
+  updateGameTextProgress(-1);
+})();
 
 let gameActive = false;
 let breathTimeout = null;
@@ -286,10 +505,14 @@ function startNewGame() {
   document.getElementById('gameFeedback').textContent = "";
 
   // Берём букву, а из неё — число, цвет и форму: так Нейро-Код совпадает с таблицей
-  currentGameLetter = nextHarmonicLetter(lastGameLetter);
+  const picked = nextGameLetter();
+  if (!picked){
+    gameActive = false;
+    updateGameTextProgress(-1, 'Сначала вставь текст в поле выше и нажми «Взять текст».');
+    return;
+  }
+  currentGameLetter = picked;
   lastGameLetter = currentGameLetter;
-  recentGameLetters.push(currentGameLetter);
-  if (recentGameLetters.length > 2) recentGameLetters.shift();
   currentGameNumber = NEURO_VALUES[currentGameLetter] || 1;
   const color = NEURO_COLORS[currentGameNumber];
   const shape = NEURO_SHAPES[currentGameLetter] || 'circle';

@@ -7,7 +7,7 @@
 <title>Связь с ИстинаВсевышним — Sound & Game Edition</title>
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
-<link rel="stylesheet" href="css/game.css?v=20261203-5">
+<link rel="stylesheet" href="css/game.css?v=20261206-2">
 <link rel="stylesheet" href="css/melody.css?v=20261205-5">
 </head>
 <body>
@@ -202,6 +202,35 @@
         <button class="sound-mode-chip" data-gmode="sum" onclick="setGameSoundMode('sum')" title="Прежний отклик: 528 Гц / 174 Гц">🔔 Отклик</button>
       </div>
 
+      <div class="game-mode-row">
+        <span class="game-sound-label">Буквы:</span>
+        <button class="sound-mode-chip game-mode-chip" data-gamemode="random" onclick="setGameMode('random')" title="По очереди все 33 буквы — ни одна не выпадет дважды, пока не пройдут все">🎲 Все буквы</button>
+        <button class="sound-mode-chip game-mode-chip" data-gamemode="text" onclick="setGameMode('text')" title="Буквы идут строго по порядку из загруженного текста">📜 По тексту</button>
+        <button class="sound-mode-chip game-mode-chip" data-gamemode="custom" onclick="setGameMode('custom')" title="Только те буквы, которые ты отметишь">🎯 Мои буквы</button>
+      </div>
+
+      <div class="game-mode-panel" id="gameTextPanel">
+        <div class="hint" style="text-align:left;">Вставь сюда текст песни или стихотворения — буквы будут появляться строго по порядку, как они идут в тексте. Знаки и пробелы пропускаются.</div>
+        <textarea id="gameTextInput" rows="5" placeholder="Например: Сижу за решёткой в темнице сырой..."></textarea>
+        <div class="game-text-actions">
+          <button class="btn-copy" onclick="applyGameText()">✅ Взять текст</button>
+          <label class="game-file-label">📂 Загрузить файл<input type="file" id="gameTextFile" accept=".txt,text/plain" onchange="loadGameTextFile(this)"></label>
+          <button class="btn-secondary" onclick="clearGameText()">🗑 Очистить</button>
+        </div>
+        <div class="game-text-progress" id="gameTextProgress"></div>
+        <div class="game-text-status" id="gameTextStatus"></div>
+      </div>
+
+      <div class="game-mode-panel" id="gameLettersPanel">
+        <div class="hint" style="text-align:left;">Отметь буквы, которые хочешь запомнить. В игру попадут только они, по очереди, пока не кончатся, — потом круг начнётся снова.</div>
+        <div class="game-letter-picker" id="gameLetterPicker"></div>
+        <div class="game-text-actions">
+          <button class="btn-secondary" onclick="selectAllGameLetters()">Выбрать все</button>
+          <button class="btn-secondary" onclick="clearGameLetters()">Снять все</button>
+        </div>
+        <div class="game-text-status" id="gameLettersInfo"></div>
+      </div>
+
       <div class="figure-wrapper">
         <div id="gameFigure" class="figure-shape figure-circle" style="background: #ef6067;">
           <span id="figureNumber">1</span>
@@ -349,7 +378,7 @@
 <script src="js/vechnoe.js?v=20261203-5"></script>
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
-<script src="js/game.js?v=20261203-5"></script>
+<script src="js/game.js?v=20261206-2"></script>
 <script src="js/melody.js?v=20261205-5"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
