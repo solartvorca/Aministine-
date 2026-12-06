@@ -57,6 +57,7 @@
 .dt-key:active{transform:scale(0.96);}
 .dt-key-num{font-size:1.65rem;font-weight:700;line-height:1;}
 .dt-key-letters{font-size:0.95rem;letter-spacing:2px;opacity:0.85;}
+.dt-key-freq{font-size:0.82rem;opacity:0.75;letter-spacing:0.5px;}
 .dt-key-letter{font-size:1.6rem;font-weight:600;padding:16px 6px;}
 .dt-key-cur{
   border-color:#ffd166;
@@ -72,6 +73,20 @@
 .dt-row .sound-mode-chip.active{border-color:#ffd166;color:#ffd166;}
 .dt-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;}
 .dt-attempts{text-align:center;font-size:0.95rem;color:#ffd166;margin-top:8px;}
+.dt-table-grid{display:grid;gap:6px;margin-top:8px;}
+.dt-table-row{
+  display:grid;
+  grid-template-columns:44px 1fr auto;
+  align-items:center;
+  gap:10px;
+  padding:8px 10px;
+  border-radius:12px;
+  background:rgba(255,255,255,0.04);
+  border:1px solid rgba(255,255,255,0.08);
+}
+.dt-table-num{font-size:1.2rem;font-weight:700;color:#ffd166;text-align:center;}
+.dt-table-letters{font-size:1.05rem;letter-spacing:3px;}
+.dt-table-freq{font-size:0.9rem;opacity:0.75;}
 @media (max-width:768px){
   .dt-line{font-size:1.5rem;padding:16px 10px;min-height:84px;}
   .dt-key{min-height:56px;padding:8px 4px;}

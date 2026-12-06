@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
 <link rel="stylesheet" href="css/game.css?v=20261206-3">
-<link rel="stylesheet" href="css/digits.css?v=20261206-1">
+<link rel="stylesheet" href="css/digits.css?v=20261206-2">
 <link rel="stylesheet" href="css/melody.css?v=20261205-5">
 </head>
 <body>
@@ -288,7 +288,7 @@
   <!-- DIGITS: одна строка текста и цифры букв -->
   <div id="appDigits">
     <h1 class="gradient-text">🔢 Строки и Цифры</h1>
-    <p class="hint" style="text-align:center;">На экране одна строка. У каждой её буквы есть цифра от 1 до 9 — нажимай цифры по порядку букв, чтобы дойти до конца строки. Пройденная буква зеленеет, текущая подсвечена.</p>
+    <p class="hint" style="text-align:center;">На экране одна строка. У каждой буквы есть своё число по таблице перевода чисел в буквы (Ч=8, И=1, С=1, Т=2…). Нажимай цифры по порядку букв, чтобы дойти до конца строки. Пройденная буква зеленеет, текущая подсвечена.</p>
 
     <div class="panel dt-panel">
       <div class="dt-top">
@@ -310,14 +310,20 @@
 
       <div class="dt-row">
         <span class="game-sound-label">Клавиши:</span>
-        <button class="sound-mode-chip dt-keys" data-keys="digits" onclick="dtSetKeys(false)" title="На клавишах цифры, под ними буквы">1️⃣ Цифры</button>
+        <button class="sound-mode-chip dt-keys" data-keys="digits" onclick="dtSetKeys(false)" title="На клавишах цифры и их частоты вознесения">1️⃣ Цифры</button>
         <button class="sound-mode-chip dt-keys" data-keys="letters" onclick="dtSetKeys(true)" title="На клавишах сами буквы строки">🔤 Буквы</button>
       </div>
 
       <div class="dt-actions">
         <button class="btn-secondary" onclick="dtResetLine('Строка с начала.')">↺ С начала строки</button>
         <button class="btn-secondary" onclick="dtRestartText()">⏮ С начала текста</button>
+        <button class="btn-secondary" onclick="dtToggleTable(this)">📖 Таблица чисел</button>
         <button class="btn-secondary" id="dtTextBtn" onclick="dtToggleTextPanel(this)">📜 Текст</button>
+      </div>
+
+      <div class="game-mode-panel dt-table-panel" id="dtTablePanel">
+        <div class="hint" style="text-align:left;">Таблица перевода чисел в буквы — та же, что в игре «Угадай Букву». Рядом — частота вознесения каждой цифры, она звучит при нажатии.</div>
+        <div class="dt-table-grid" id="dtTableGrid"></div>
       </div>
 
       <div class="game-mode-panel" id="dtTextPanel">
@@ -445,7 +451,7 @@
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261206-4"></script>
 <script src="js/melody.js?v=20261205-5"></script>
-<script src="js/digits.js?v=20261206-1"></script>
+<script src="js/digits.js?v=20261206-2"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
 </html>

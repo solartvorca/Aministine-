@@ -68,6 +68,23 @@ const DT_DEFAULT_TEXT = `Чистый дух
 
 const DT_ATTEMPTS = 3;
 
+/* 9 частот вознесения — по одной на каждую цифру клавиши */
+function dtFreqOf(digit){
+  const i = parseInt(digit, 10) - 1;
+  if (typeof solfeggioFreqs !== 'undefined' && solfeggioFreqs[i]) return solfeggioFreqs[i].freq;
+  return [174, 285, 369, 417, 528, 639, 741, 852, 963][i] || 0;
+}
+
+/* короткий звук частоты при нажатии клавиши */
+function dtPlayFreq(digit){
+  const f = dtFreqOf(digit);
+  if (!f || typeof playTone !== 'function') return;
+  try{
+    playTone(f, f + ' Hz');
+    setTimeout(function(){ if (typeof releaseSolfTone === 'function') releaseSolfTone(f); }, 450);
+  }catch(e){}
+}
+
 let dtLines = [];
 let dtLineIdx = 0;
 let dtPos = 0;
@@ -119,6 +136,7 @@ function dtInit(){
   dtLetterKeys = LS.get('digits_keys', 'digits') === 'letters';
   dtLoadText();
   dtApplySettings();
+  dtRenderTable();
   dtRender();
 }
 
@@ -159,10 +177,11 @@ function dtBuildMap(line){
   return seen;
 }
 
+/* Цифра буквы берётся из общей таблицы перевода чисел в буквы:
+   Ч=8, И=1, С=1, Т=2 и так далее — одна таблица на всю игру. */
 function dtDigitOf(letter){
-  const i = dtMapLetters.indexOf(letter);
-  if (i < 0) return '';
-  return String((i % 9) + 1);
+  const v = (typeof letter_values !== 'undefined') ? letter_values[letter] : null;
+  return v ? String(v) : '';
 }
 
 function dtStatus(text, kind){
@@ -206,12 +225,10 @@ function dtRender(){
   if (pad){
     pad.textContent = '';
     pad.classList.toggle('dt-pad-letters', dtLetterKeys);
-    if (dtLetterKeys){
+            if (dtLetterKeys){
       dtMapLetters.forEach(function(L){
         const b = document.createElement('button');
         b.className = 'dt-key dt-key-letter';
-        const cur = chars[dtPos] ? chars[dtPos].toUpperCase() : '';
-        if (L === cur) b.classList.add('dt-key-cur');
         b.textContent = L;
         b.onclick = function(){ dtPress(L); };
         pad.appendChild(b);
@@ -220,19 +237,14 @@ function dtRender(){
       for (let d = 1; d <= 9; d++){
         const b = document.createElement('button');
         b.className = 'dt-key';
-        const letters = [];
-        dtMapLetters.forEach(function(L, i){ if ((i % 9) + 1 === d) letters.push(L); });
         const num = document.createElement('span');
         num.className = 'dt-key-num';
         num.textContent = String(d);
         b.appendChild(num);
-        const let_ = document.createElement('span');
-        let_.className = 'dt-key-letters';
-        let_.textContent = letters.join('·');
-        b.appendChild(let_);
-        const cur = chars[dtPos] ? chars[dtPos].toUpperCase() : '';
-        if (letters.indexOf(cur) !== -1) b.classList.add('dt-key-cur');
-        if (!letters.length){ b.disabled = true; b.classList.add('dt-key-empty'); }
+        const fr = document.createElement('span');
+        fr.className = 'dt-key-freq';
+        fr.textContent = dtFreqOf(d) + ' Гц';
+        b.appendChild(fr);
         b.onclick = function(){ dtPress(String(d)); };
         pad.appendChild(b);
       }
@@ -269,8 +281,9 @@ function dtResetLine(msg){
 
 function dtWrong(){
   dtErrors++;
+  const wrongWord = dtLetterKeys ? 'Не та буква' : 'Не та цифра';
   if (dtHard){
-    dtResetLine('Не та цифра — строка начинается сначала.');
+    dtResetLine(wrongWord + ' — строка начинается сначала.');
     return;
   }
   dtMistakes++;
@@ -285,7 +298,7 @@ function dtWrong(){
     box.classList.add('dt-shake');
   }
   dtRender();
-  dtStatus('Не та цифра. Осталось попыток: ' + (DT_ATTEMPTS - dtMistakes), 'warn');
+  dtStatus(wrongWord + '. Осталось попыток: ' + (DT_ATTEMPTS - dtMistakes), 'warn');
 }
 
 function dtPress(value){
@@ -297,6 +310,7 @@ function dtPress(value){
     ? String(value).toUpperCase() === cur
     : String(value) === dtDigitOf(cur);
 
+  if (!dtLetterKeys) dtPlayFreq(value);
   if (!ok){ dtWrong(); return; }
 
   dtPos = dtNextLetterIndex(chars, dtPos + 1);
@@ -314,6 +328,38 @@ function dtPress(value){
   }
   dtRender();
   dtStatus('Верно.', 'good');
+}
+
+/* таблица перевода чисел в буквы — та же, что в игре «Угадай Букву» */
+function dtRenderTable(){
+  const box = document.getElementById('dtTableGrid');
+  if (!box || typeof letter_values === 'undefined') return;
+  box.textContent = '';
+  for (let d = 1; d <= 9; d++){
+    const row = document.createElement('div');
+    row.className = 'dt-table-row';
+    const num = document.createElement('div');
+    num.className = 'dt-table-num';
+    num.textContent = String(d);
+    row.appendChild(num);
+    const letters = document.createElement('div');
+    letters.className = 'dt-table-letters';
+    letters.textContent = Object.keys(letter_values).filter(function(L){ return letter_values[L] === d; }).join(' ');
+    row.appendChild(letters);
+    const fr = document.createElement('div');
+    fr.className = 'dt-table-freq';
+    fr.textContent = dtFreqOf(d) + ' Гц';
+    row.appendChild(fr);
+    box.appendChild(row);
+  }
+}
+
+function dtToggleTable(btn){
+  const panel = document.getElementById('dtTablePanel');
+  if (!panel) return;
+  const open = panel.classList.toggle('open');
+  if (open) dtRenderTable();
+  if (btn) btn.textContent = open ? '📖 Скрыть таблицу' : '📖 Таблица чисел';
 }
 
 function dtRestartText(){
