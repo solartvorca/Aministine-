@@ -7,7 +7,7 @@
 <title>Связь с ИстинаВсевышним — Sound & Game Edition</title>
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
-<link rel="stylesheet" href="css/game.css?v=20261206-2">
+<link rel="stylesheet" href="css/game.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261205-5">
 </head>
 <body>
@@ -231,6 +231,17 @@
         <div class="game-text-status" id="gameLettersInfo"></div>
       </div>
 
+      <div class="game-mode-panel" id="poetryPanel">
+        <div class="hint" style="text-align:left;">Загрузи стихотворение — на каждый верный ответ будет появляться следующая строка по порядку. Когда строки кончатся, текст начнётся заново. Одна строка — одна надпись, поэтому лучше разбивать стих на строки.</div>
+        <textarea id="poetryTextInput" rows="5" placeholder="Например:\nМороз и солнце; день чудесный!\nЕщё ты дремлешь, друг прелестный..."></textarea>
+        <div class="game-text-actions">
+          <button class="btn-copy" onclick="applyPoetryText()">✅ Взять текст</button>
+          <label class="game-file-label">📂 Загрузить файл<input type="file" id="poetryTextFile" accept=".txt,text/plain" onchange="loadPoetryFile(this)"></label>
+          <button class="btn-secondary" onclick="clearPoetryText()">🗑 Очистить</button>
+        </div>
+        <div class="game-text-status" id="poetryStatus"></div>
+      </div>
+
       <div class="figure-wrapper">
         <div id="gameFigure" class="figure-shape figure-circle" style="background: #ef6067;">
           <span id="figureNumber">1</span>
@@ -250,6 +261,9 @@
       <!-- Надпись режима медитации -->
       <div class="meditation-card" id="meditationCard" aria-live="polite"></div>
 
+      <!-- Строки стихотворения по порядку -->
+      <div class="poetry-card" id="poetryCard" aria-live="polite"></div>
+
       <div class="letters-grid" id="lettersGrid">
         <!-- Генерируется JS -->
       </div>
@@ -259,6 +273,7 @@
         <button class="btn-copy" onclick="showHint()">💡 Подсказка</button>
         <button class="btn-secondary" onclick="toggleNeuroTable(this)">📖 Таблица Нейро-Кодов</button>
         <button class="btn-meditation" id="meditationToggle" onclick="toggleMeditation(this)">🧘 Медитация</button>
+        <button class="btn-meditation" id="poetryToggle" onclick="togglePoetry(this)">🪶 Поэтический</button>
       </div>
 
       <div class="neuro-table-panel" id="neuroTablePanel">
@@ -378,7 +393,7 @@
 <script src="js/vechnoe.js?v=20261203-5"></script>
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
-<script src="js/game.js?v=20261206-2"></script>
+<script src="js/game.js?v=20261206-4"></script>
 <script src="js/melody.js?v=20261205-5"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>

@@ -381,6 +381,33 @@
   .meditation-card{font-size: 1.2rem; padding: 12px 14px;}
 }
 
+/* ===== ПОЭТИЧЕСКИЙ РЕЖИМ ===== */
+.poetry-card{
+  display:none;
+  max-width:620px;
+  width:100%;
+  text-align:center;
+  padding:16px 18px;
+  border-radius:18px;
+  background:linear-gradient(160deg, rgba(180,140,255,0.12), rgba(255,180,120,0.08));
+  border:1px solid rgba(180,140,255,0.35);
+  font-family:'Cormorant Garamond', Georgia, serif;
+  font-size:1.5rem;
+  font-style:italic;
+  line-height:1.35;
+  letter-spacing:0.4px;
+  color:#eadcff;
+  text-shadow:0 0 24px rgba(180,140,255,0.25);
+  white-space:pre-wrap;
+}
+.poetry-card.show{
+  display:block;
+  animation:meditationIn 0.9s ease forwards;
+}
+@media(max-width:768px){
+  .poetry-card{font-size:1.2rem; padding:12px 14px;}
+}
+
 /* ===== ТАБЛИЦА НЕЙРО-КОДОВ ===== */
 .neuro-table-panel{
   display:none;

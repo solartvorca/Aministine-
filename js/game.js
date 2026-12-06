@@ -68,6 +68,8 @@ const MEDITATION_PHRASES = [
 let meditationMode = false;
 
 function setMeditation(on, btn){
+  /* два режима одновременно не нужны: включаешь один — второй гаснет */
+  if (on && poetryMode) setPoetry(false);
   meditationMode = !!on;
   LS.set('meditation_mode', meditationMode ? '1' : '0');
   const b = btn || document.getElementById('meditationToggle');
@@ -87,6 +89,123 @@ function setMeditation(on, btn){
 
 function toggleMeditation(btn){
   setMeditation(!meditationMode, btn);
+}
+
+/* ===== ПОЭТИЧЕСКИЙ РЕЖИМ =====
+   В отличие от медитации, где надписи случайные, здесь на каждый верный ответ
+   выходит следующая строка загруженного текста — по порядку. */
+function splitPoetryText(text){
+  const out = [];
+  String(text || '').split(/\r?\n/).forEach(function(line){
+    const s = line.trim();
+    if (!s) return;
+    if (s.length <= 200){
+      out.push(s);
+      return;
+    }
+    /* очень длинную строку режем на предложения */
+    const parts = s.match(/[^.!?…]+[.!?…]*/g) || [s];
+    parts.forEach(function(p){
+      const t = p.trim();
+      if (t) out.push(t);
+    });
+  });
+  return out;
+}
+
+function loadPoetryText(){
+  const saved = LS.get('poetry_text', '') || '';
+  poetryLines = splitPoetryText(saved);
+  const ta = document.getElementById('poetryTextInput');
+  if (ta) ta.value = saved;
+  const savedOn = LS.get('poetry_mode', '0') === '1';
+  if (savedOn) setPoetry(true);
+}
+
+function setPoetry(on, btn){
+  poetryMode = !!on;
+  LS.set('poetry_mode', poetryMode ? '1' : '0');
+  if (poetryMode && meditationMode) setMeditation(false);
+  const b = btn || document.getElementById('poetryToggle');
+  if (b){
+    b.classList.toggle('active', poetryMode);
+    b.textContent = poetryMode ? '🪶 Поэтический: вкл' : '🪶 Поэтический';
+  }
+  const panel = document.getElementById('poetryPanel');
+  if (panel) panel.classList.toggle('open', poetryMode);
+  const card = document.getElementById('poetryCard');
+  if (card && !poetryMode) card.classList.remove('show');
+  updatePoetryStatus();
+}
+
+function togglePoetry(btn){
+  setPoetry(!poetryMode, btn);
+}
+
+function showPoetryPhrase(){
+  const card = document.getElementById('poetryCard');
+  if (!card) return;
+  if (!poetryLines.length){
+    card.textContent = 'Загрузи текст стихотворения — его строки будут появляться по порядку.';
+  } else {
+    if (poetryPos >= poetryLines.length) poetryPos = 0;
+    card.textContent = poetryLines[poetryPos];
+    poetryPos++;
+  }
+  card.classList.remove('show');
+  void card.offsetHeight; // перезапуск анимации появления
+  card.classList.add('show');
+  updatePoetryStatus();
+}
+
+function updatePoetryStatus(){
+  const status = document.getElementById('poetryStatus');
+  if (!status) return;
+  if (!poetryLines.length){
+    status.textContent = 'Текст пока не загружен — вставь его в поле выше и нажми «Взять текст».';
+    return;
+  }
+  const shown = Math.min(poetryPos, poetryLines.length);
+  status.textContent = 'Строк загружено: ' + poetryLines.length + ' · следующий ответ — строка ' + (shown + 1);
+}
+
+function applyPoetryText(){
+  const ta = document.getElementById('poetryTextInput');
+  if (!ta) return;
+  const value = ta.value || '';
+  LS.set('poetry_text', value);
+  poetryLines = splitPoetryText(value);
+  poetryPos = 0;
+  updatePoetryStatus();
+  if (!poetryLines.length){
+    const status = document.getElementById('poetryStatus');
+    if (status) status.textContent = 'В тексте не нашлось строк — проверь текст.';
+    return;
+  }
+  if (!poetryMode) setPoetry(true);
+}
+
+function clearPoetryText(){
+  const ta = document.getElementById('poetryTextInput');
+  if (ta) ta.value = '';
+  LS.set('poetry_text', '');
+  poetryLines = [];
+  poetryPos = 0;
+  const status = document.getElementById('poetryStatus');
+  if (status) status.textContent = 'Текст очищен.';
+}
+
+function loadPoetryFile(input){
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    const ta = document.getElementById('poetryTextInput');
+    if (ta) ta.value = String(reader.result || '');
+    applyPoetryText();
+  };
+  reader.readAsText(file, 'UTF-8');
+  input.value = '';
 }
 
 /* Показываем одну случайную надпись при каждом правильном ответе */
@@ -197,6 +316,11 @@ let gameTextValue = "";
 let gameTextLetters = [];
 let gameTextPos = 0;
 let customGameLetters = [];
+
+/* Поэтический режим: строки загруженного текста появляются по порядку */
+let poetryMode = false;
+let poetryLines = [];
+let poetryPos = 0;
 
 function splitGameTextLetters(text){
   const out = [];
@@ -422,6 +546,8 @@ function clearGameLetters(){
   applyGameModeUI();
   renderGameLetterPicker();
   updateGameTextProgress(-1);
+  loadPoetryText();
+  setPoetry(LS.get('poetry_mode', '0') === '1');
 })();
 
 let gameActive = false;
@@ -593,12 +719,13 @@ function handleLetterClick(letter, btn) {
     playGameLetterSound(currentGameLetter, true);
 
     const fb = document.getElementById('gameFeedback');
-    fb.textContent = meditationMode ? '🔔' : getRandomItem(FEEDBACK_WORDS);
+    fb.textContent = meditationMode ? '🔔' : (poetryMode ? '🪶' : getRandomItem(FEEDBACK_WORDS));
     fb.style.animation = 'none';
     fb.offsetHeight;
     fb.style.animation = 'fadeInOut 2s ease forwards';
 
-    if (meditationMode) showMeditationPhrase();
+      if (meditationMode) showMeditationPhrase();
+    if (poetryMode) showPoetryPhrase();
 
     // Автоматический переход к следующей игре
     autoNextTimeout = setTimeout(() => {
