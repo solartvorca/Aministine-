@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
 <link rel="stylesheet" href="css/game.css?v=20261206-3">
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
-<link rel="stylesheet" href="css/melody.css?v=20261205-5">
+<link rel="stylesheet" href="css/melody.css?v=20261207-5">
 <link rel="stylesheet" href="css/singer.css?v=20261206-5">
 </head>
 <body>
@@ -389,6 +389,16 @@
       <div class="mel-karaoke" id="melKaraoke"></div>
 
       <div id="melPageMelody">
+        <div class="mel-manual" id="melManual">
+          <div class="mel-manual-head">
+            <span class="mel-manual-title">✋ Ручной режим: слоги на нотах</span>
+            <button class="btn-secondary" onclick="melManualBuild()">Взять слоги из текста</button>
+            <button class="btn-secondary" onclick="melManualReset()" title="Убрать отметки с уже разложенных слогов">Сбросить</button>
+            <span class="mel-word-status" id="melManualStatus">Вставь текст ниже, нажми «Взять слоги из текста» — и щёлкай по нотам.</span>
+          </div>
+          <div class="mel-syl-bank" id="melSylBank"></div>
+        </div>
+
         <div class="mel-scroll" id="melScroll">
           <div class="mel-inner">
             <div class="mel-ghost-row" id="melChordGhost"></div>
@@ -505,7 +515,7 @@
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261206-4"></script>
-<script src="js/melody.js?v=20261207-2"></script>
+<script src="js/melody.js?v=20261207-5"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261206-5"></script>
 <script src="js/app.js?v=20261203-5"></script>

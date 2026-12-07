@@ -286,6 +286,7 @@ function melRenderAll() {
   melRenderEditor();
   melRenderScaleHint();
   melUpdateLoopUI();
+  melRenderSylBank();
 }
 
 function melShowPage(page) {
@@ -847,14 +848,17 @@ function melCellClick(step, midi) {
   /* после перетаскивания не считаем отпускание пальца кликом */
   if (Date.now() - (window.__melDropAt || 0) < 350) return;
   const existing = melNoteAt(step, midi) || melNoteCover(step, midi);
+  let target = existing;
   if (existing) {
     melSelected = existing;
   } else {
-    const note = { step: step, midi: midi, syllable: '', len: 1 };
-    melMelody.push(note);
-    melSelected = note;
+    target = { step: step, midi: midi, syllable: '', len: 1 };
+    melMelody.push(target);
+    melSelected = target;
     melTone(midi, 0.7, 0.15);
   }
+  /* ручной режим: если слоги взяты из текста — вешаем следующий на эту ноту */
+  if (melSylBank.length && melSylAssignTo(target)) melTone(midi, 0.35, 0.12);
   melSaveState();
   melRenderRoll();
   melRenderKaraoke();
@@ -1495,6 +1499,10 @@ function melSplitTextToNotes() {
   });
   melMelody = notes;
   melSelected = melMelody[0] || null;
+  /* мелодия заменена — старые слоги в ручном режиме больше не нужны */
+  melSylBank = [];
+  melSylPick = -1;
+  melRenderSylBank();
   melSaveState();
   melRenderAll();
   melScrollToSelected();
@@ -1568,6 +1576,8 @@ function melClearMelody() {
   if (!confirm('Убрать все ноты мелодии?')) return;
   melMelody = [];
   melSelected = null;
+  melSylBank = [];
+  melSylPick = -1;
   melSaveState();
   melRenderAll();
 }
@@ -1639,6 +1649,111 @@ function melApplyWord() {
   melRenderKaraoke();
   melRenderEditor();
   if (status) status.textContent = 'Слогов: ' + syllables.length + ' — разложены по ' + notes.length + ' нотам.';
+}
+
+/* ===== РУЧНОЙ РЕЖИМ: СЛОГИ НА НОТАХ ===== */
+
+let melSylBank = [];   // слоги из текста: { syl, done }
+let melSylPick = -1;   // какой слог сейчас выбран
+
+function melManualSay(text) {
+  const st = document.getElementById('melManualStatus');
+  if (st) st.textContent = text;
+}
+
+/* Берём слоги из текста и показываем их рядом с сеткой */
+function melManualBuild() {
+  const list = melTextSyllables().filter(function (s) { return s !== null; });
+  if (!list.length) {
+    melManualSay('Сначала вставь текст песни в поле под сеткой.');
+    return;
+  }
+  melSylBank = list.map(function (s) { return { syl: s, done: false }; });
+  melSylPick = 0;
+  melRenderSylBank();
+  melManualSay('Слогов: ' + list.length + '. Выбран «' + list[0] + '» — щёлкай по нотам по порядку, слоги пойдут сами.');
+}
+
+function melManualReset() {
+  melSylBank.forEach(function (s) { s.done = false; });
+  melSylPick = melSylBank.length ? 0 : -1;
+  melRenderSylBank();
+  melManualSay(melSylBank.length
+    ? 'Отметки сняты — можно раскладывать слоги заново.'
+    : 'Слогов пока нет: вставь текст и нажми «Взять слоги из текста».');
+}
+
+function melManualNextFree() {
+  for (let i = 0; i < melSylBank.length; i++) if (!melSylBank[i].done) return i;
+  return -1;
+}
+
+function melRenderSylBank() {
+  const bank = document.getElementById('melSylBank');
+  if (!bank) return;
+  bank.innerHTML = '';
+  if (!melSylBank.length) {
+    const empty = document.createElement('span');
+    empty.className = 'mel-syl-empty';
+    empty.textContent = 'Слоги ещё не взяты из текста.';
+    bank.appendChild(empty);
+    return;
+  }
+  melSylBank.forEach(function (item, i) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'mel-syl-chip';
+    chip.textContent = item.syl;
+    if (item.done) chip.classList.add('done');
+    if (i === melSylPick) chip.classList.add('pick');
+    chip.title = 'Поставить «' + item.syl + '» на выбранную ноту';
+    chip.addEventListener('click', function () { melSylChipClick(i); });
+    bank.appendChild(chip);
+  });
+  const left = melSylBank.filter(function (s) { return !s.done; }).length;
+  const info = document.createElement('span');
+  info.className = 'mel-syl-left';
+  info.textContent = 'осталось ' + left + ' из ' + melSylBank.length;
+  bank.appendChild(info);
+}
+
+/* Щелчок по слогу: если нота уже выбрана — сразу вешаем слог на неё */
+function melSylChipClick(i) {
+  if (i < 0 || i >= melSylBank.length) return;
+  const note = melSelected && melMelody.indexOf(melSelected) >= 0 ? melSelected : null;
+  melSylPick = i;
+  if (!note) {
+    melRenderSylBank();
+    melManualSay('Выбран «' + melSylBank[i].syl + '» — теперь щёлкни по ноте на сетке.');
+    return;
+  }
+  melSylAssignTo(note, i);
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+}
+
+/* Кладём слог на ноту и сразу берём следующий свободный */
+function melSylAssignTo(note, idx) {
+  if (!note || !melSylBank.length) return false;
+  /* слог, выбранный щелчком по нему, ставим именно его — даже если он уже был где-то */
+  let i = (typeof idx === 'number' && idx >= 0) ? idx : melSylPick;
+  if (typeof idx !== 'number' && (i < 0 || i >= melSylBank.length || melSylBank[i].done)) i = melManualNextFree();
+  if (i < 0 || i >= melSylBank.length) i = melManualNextFree();
+  if (i < 0) {
+    melManualSay('Все слоги уже разложены. Нажми «Сбросить», чтобы начать заново.');
+    return false;
+  }
+  note.syllable = melSylBank[i].syl;
+  melSylBank[i].done = true;
+  const next = melManualNextFree();
+  melSylPick = next;
+  melRenderSylBank();
+  melManualSay(next < 0
+    ? 'Все слоги разложены.'
+    : '«' + melSylBank[i].syl + '» на ноте. Дальше — «' + melSylBank[next].syl + '».');
+  return true;
 }
 
 /* ===== ЗВУК ===== */
