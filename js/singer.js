@@ -2,16 +2,19 @@
 
 /* ===== ИГРА «СЛОГИ НА НОТАХ» =====
    Берём мелодию из редактора «Мелодия»: у каждой ноты есть слог и длина.
-   Слог падает кружком на свою клавишу. Когда кружок коснулся линии, надо
-   нажать эту клавишу и держать, пока кольцо не замкнётся (кольцо = длительность
-   ноты). Музыка сама дальше не идёт: ждёт нажатия. */
+   Два режима разучивания:
+   follow — мелодия играет сама, ноты падают сплошным потоком; нажимать
+            надо в момент, когда нота коснулась золотой линии (поспевать).
+   wait   — программа ждёт нажатия: слог падает, когда коснулся линии —
+            нажми клавишу и держи, пока кольцо не замкнётся (кольцо = длительность). */
 
 const SG_MIN_FALL = 900;      // самая быстрая скорость падения, мс
 const SG_MAX_FALL = 2200;     // самая медленная
 const SG_BUBBLE_START = -80;  // откуда кружок начинает падать
 const SG_LINE_FROM_BOTTOM = 36;
 
-let sgNotes = [];             // снимок мелодии: { midi, len, syllable }
+let sgMode = 'follow';        // follow — мелодия играет сама · wait — ждёт нажатия
+let sgNotes = [];             // снимок мелодии: { midi, len, syllable, step }
 let sgKeys = [];              // клавиши: { id, name, oct }
 let sgPcMode = false;         // нот больше 10 — клавиши по классам высоты
 let sgIndex = 0;
@@ -55,7 +58,7 @@ function sgLoadNotes() {
     .filter(function (n) { return n && typeof n.midi === 'number'; })
     .sort(function (a, b) { return a.step - b.step || a.midi - b.midi; })
     .map(function (n) {
-      return { midi: n.midi | 0, len: Math.max(1, n.len || 1), syllable: String(n.syllable || '') };
+      return { midi: n.midi | 0, len: Math.max(1, n.len || 1), syllable: String(n.syllable || ''), step: Math.max(0, n.step | 0) };
     });
 }
 
@@ -120,11 +123,17 @@ function sgLayoutKeys() {
     sgKeyRects.push({ left: r.left - sr.left, width: r.width });
   }
   sgPlaceBubble();
+  if (sgMode === 'follow') sgLayoutTrack();
 }
 
 function sgPlaceBubble() {
   const bubble = sgEl('sgBubble');
   const column = sgEl('sgColumn');
+  if (sgMode === 'follow') {
+    if (bubble) bubble.style.display = 'none';
+    if (column) column.style.display = 'none';
+    return;
+  }
   const n = sgCurrent();
   const idx = n ? sgKeyIndexOf(n.midi) : -1;
   if (!bubble || idx < 0 || !sgKeyRects[idx]) {
@@ -164,6 +173,7 @@ function sgRenderStrip() {
 }
 
 function sgHighlightStrip() {
+  if (sgMode === 'follow') return;
   const strip = sgEl('sgStrip');
   if (!strip) return;
   for (let i = 0; i < strip.children.length; i++) {
@@ -177,6 +187,7 @@ function sgHighlightStrip() {
 }
 
 function sgUpdateHud() {
+  if (sgMode === 'follow') { sgUpdateTrackHud(); return; }
   const hud = sgEl('sgHud');
   if (!hud) return;
   if (!sgNotes.length) { hud.textContent = ''; return; }
@@ -194,6 +205,13 @@ function sgSay(text, kind) {
 function sgUpdateRunBtn() {
   const btn = sgEl('sgRunBtn');
   if (!btn) return;
+  if (sgMode === 'follow') {
+    if (sgTrackRunning) btn.textContent = '⏸ Пауза';
+    else if (sgTrackDone) btn.textContent = '▶ Ещё раз';
+    else if (sgTrack.length) btn.textContent = '▶ Продолжить';
+    else btn.textContent = '▶ Начать';
+    return;
+  }
   if (sgRunning) btn.textContent = '⏸ Пауза';
   else if (sgState === 'done' && sgNotes.length) btn.textContent = '▶ Ещё раз';
   else btn.textContent = '▶ Начать';
@@ -204,6 +222,7 @@ function sgUpdateRunBtn() {
 function sgStart() {
   sgStop();
   sgPendingKey = null;
+  if (sgMode === 'follow') { sgStartTrack(); return; }
   if (typeof melInit === 'function' && !window.__melReady) {
     try { melInit(); } catch (e) {}
   }
@@ -264,7 +283,8 @@ function sgBubbleEndTop() {
   const stage = sgEl('sgStage');
   const bubble = sgEl('sgBubble');
   if (!stage || !bubble) return 0;
-  return stage.clientHeight - SG_LINE_FROM_BOTTOM - bubble.offsetHeight / 2;
+  /* кружок останавливается так, чтобы его нижний край коснулся струны */
+  return stage.clientHeight - SG_LINE_FROM_BOTTOM - bubble.offsetHeight;
 }
 
 function sgFrame(ts) {
@@ -294,6 +314,7 @@ function sgFrame(ts) {
 }
 
 function sgPressKey(id) {
+  if (sgMode === 'follow') { sgTrackPress(id); return; }
   if (!sgRunning) {
     if (!sgNotes.length) sgStart();
     else if (sgState === 'done') sgStart();
@@ -342,6 +363,7 @@ function sgPressKey(id) {
 function sgReleaseKey() {
   sgPointerDown = false;
   sgPendingKey = null;
+  if (sgMode === 'follow') return;
   if (sgState !== 'holding') return;
   const n = sgCurrent();
   const bubble = sgEl('sgBubble');
@@ -404,6 +426,7 @@ function sgFinish() {
 }
 
 function sgStop() {
+  if (sgMode === 'follow') sgAbortTrack();
   sgRunning = false;
   sgState = 'idle';
   if (sgRAF) { cancelAnimationFrame(sgRAF); sgRAF = null; }
@@ -447,12 +470,366 @@ function sgResume() {
 }
 
 function sgToggleRun() {
+  if (sgMode === 'follow') {
+    if (sgTrackRunning) sgTrackPause();
+    else if (sgTrack.length && !sgTrackDone) sgTrackResume();
+    else sgStartTrack();
+    return;
+  }
   if (sgRunning) sgPause();
   else sgResume();
 }
 
 function sgRestart() {
   sgStart();
+}
+
+/* ===== РЕЖИМ «ВМЕСТЕ»: МЕЛОДИЯ ИГРАЕТ САМА ===== */
+
+const SG_HIT_MIN = 170;       // самое узкое окно попадания, мс
+const SG_HIT_BEAT = 0.6;      // окно попадания в долях шага
+
+let sgTrack = [];             // ноты потока: { midi, len, syllable, startMs, durMs, hit, played, missed, el }
+let sgTrackRunning = false;
+let sgTrackDone = false;
+let sgTrackRAF = null;
+let sgTrackTime = 0;          // сколько уже прошло, мс
+let sgTrackStart = 0;
+let sgTrackTotal = 0;
+let sgTrackHits = 0;
+let sgTrackErrors = 0;
+let sgTrackFall = 1800;       // сколько летит нота до линии, мс
+let sgTrackLastCur = -1;
+
+function sgLoadMode() {
+  try {
+    const m = LS.get('singer_mode_v1', '');
+    if (m === 'follow' || m === 'wait') sgMode = m;
+  } catch (e) {}
+}
+
+function sgHitWindow() {
+  return Math.max(SG_HIT_MIN, sgBeatMs() * SG_HIT_BEAT);
+}
+
+function sgTrackBox() {
+  const stage = sgEl('sgStage');
+  if (!stage) return null;
+  let box = sgEl('sgTrack');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'sg-track';
+    box.id = 'sgTrack';
+    stage.insertBefore(box, stage.firstChild);
+  }
+  return box;
+}
+
+/* Раскладываем мелодию по времени: шаг = доля, длина ноты = её длительность.
+   Поэтому в этом режиме слышен настоящий ритм мелодии. */
+function sgBuildTrack() {
+  const beat = sgBeatMs();
+  sgTrackFall = Math.max(1200, Math.min(2600, beat * 2.2));
+  sgTrack = sgNotes.map(function (n) {
+    const len = Math.max(1, n.len || 1);
+    return {
+      midi: n.midi,
+      len: len,
+      syllable: n.syllable || '',
+      startMs: Math.max(0, n.step || 0) * beat,
+      durMs: len * beat,
+      hit: false, played: false, missed: false, el: null
+    };
+  });
+  let end = 0;
+  sgTrack.forEach(function (n) { end = Math.max(end, n.startMs + n.durMs); });
+  sgTrackTotal = end + beat * 1.5;
+}
+
+function sgRenderTrack() {
+  const box = sgTrackBox();
+  if (!box) return;
+  box.innerHTML = '';
+  sgTrack.forEach(function (n, i) {
+    const el = document.createElement('div');
+    el.className = 'sg-fnote';
+    el.dataset.idx = String(i);
+    const text = document.createElement('span');
+    text.className = 'sg-fnote-text';
+    text.textContent = n.syllable || '♪';
+    el.appendChild(text);
+    box.appendChild(el);
+    n.el = el;
+  });
+  sgLayoutTrack();
+}
+
+function sgLayoutTrack() {
+  const stage = sgEl('sgStage');
+  if (!stage || !sgTrack.length) return;
+  const lineY = stage.clientHeight - SG_LINE_FROM_BOTTOM;
+  /* нота «касается» струны нижним краем: центр на полкорпуса выше линии */
+  const travel = (lineY - 32) - SG_BUBBLE_START;
+  sgTrack.forEach(function (n) {
+    if (!n.el) return;
+    const idx = sgKeyIndexOf(n.midi);
+    const rect = sgKeyRects[idx];
+    if (!rect) { n.el.style.display = 'none'; return; }
+    n.el.style.display = '';
+    n.el.style.left = (rect.left + rect.width / 2) + 'px';
+    n.el.style.setProperty('--tail', Math.max(6, n.durMs * travel / sgTrackFall) + 'px');
+  });
+  sgDrawTrack(sgTrackTime);
+}
+
+function sgDrawTrack(time) {
+  const stage = sgEl('sgStage');
+  if (!stage) return;
+  const lineY = stage.clientHeight - SG_LINE_FROM_BOTTOM;
+  const endY = lineY - 32;
+  const travel = endY - SG_BUBBLE_START;
+  sgTrack.forEach(function (n) {
+    if (!n.el) return;
+    const centerY = endY - (n.startMs - time) * travel / sgTrackFall;
+    n.el.style.top = centerY + 'px';
+    const far = centerY < -90 || centerY > stage.clientHeight + 120;
+    n.el.style.opacity = far ? '0' : '';
+    n.el.classList.toggle('hit', !!n.hit);
+    n.el.classList.toggle('miss', !!n.missed && !n.hit);
+  });
+}
+
+function sgTrackFrame(ts) {
+  sgTrackRAF = null;
+  if (!sgTrackRunning) return;
+  if (!sgTrackStart) sgTrackStart = ts - sgTrackTime;
+  sgTrackTime = ts - sgTrackStart;
+  sgDrawTrack(sgTrackTime);
+  const tol = sgHitWindow();
+  sgTrack.forEach(function (n) {
+    if (!n.played && sgTrackTime >= n.startMs) {
+      n.played = true;
+      if (!n.hit) sgTrackPlayNote(n.midi, n.durMs);
+      if (n.el) {
+        n.el.classList.add('sounding');
+        setTimeout(function () { if (n.el) n.el.classList.remove('sounding'); }, Math.min(700, n.durMs));
+      }
+    }
+    if (!n.hit && !n.missed && sgTrackTime > n.startMs + tol) {
+      n.missed = true;
+      sgTrackErrors++;
+      sgUpdateTrackHud();
+    }
+  });
+  sgHighlightTrackStrip();
+  if (sgTrackTime >= sgTrackTotal) { sgFinishTrack(); return; }
+  sgTrackRAF = requestAnimationFrame(sgTrackFrame);
+}
+
+/* Тем же голосом, что в «Мелодии»: мягкий треугольник с затуханием */
+function sgTrackPlayNote(midi, durMs) {
+  const dur = Math.max(0.16, (durMs || 0) / 1000 * 0.92);
+  if (typeof melTone === 'function') { melTone(midi, dur, 0.18); return; }
+  try { initAudioEngine(); } catch (e) { return; }
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(0.18, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+  gain.connect(analyserNode);
+  const osc = audioCtx.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(midiToFreq(midi), now);
+  osc.connect(gain);
+  osc.start(now);
+  osc.stop(now + dur + 0.05);
+}
+
+function sgUpdateTrackHud() {
+  const hud = sgEl('sgHud');
+  if (!hud) return;
+  if (!sgNotes.length) { hud.textContent = ''; return; }
+  if (!sgTrack.length) {
+    hud.textContent = 'Нот в мелодии: ' + sgNotes.length + ' · режим «Вместе»';
+    return;
+  }
+  hud.textContent = 'Верно: ' + sgTrackHits + ' из ' + sgTrack.length + ' · промахов: ' + sgTrackErrors;
+}
+
+function sgHighlightTrackStrip() {
+  const strip = sgEl('sgStrip');
+  if (!strip) return;
+  let curIdx = -1;
+  for (let i = 0; i < strip.children.length; i++) {
+    const n = sgTrack[i];
+    const isCur = !!n && sgTrackTime >= n.startMs && sgTrackTime < n.startMs + n.durMs;
+    if (isCur) curIdx = i;
+    strip.children[i].classList.toggle('done', !!n && (n.hit || n.missed));
+    strip.children[i].classList.toggle('cur', isCur);
+  }
+  if (curIdx >= 0 && curIdx !== sgTrackLastCur) {
+    sgTrackLastCur = curIdx;
+    const cur = strip.children[curIdx];
+    if (cur && cur.scrollIntoView) {
+      try { cur.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) {}
+    }
+  }
+}
+
+function sgStartTrack() {
+  sgStop();
+  sgTrackLastCur = -1;
+  sgNotes = sgLoadNotes();
+  sgRenderStrip();
+  const empty = sgEl('sgEmpty');
+
+  if (!sgNotes.length) {
+    sgKeys = [];
+    sgRenderKeys();
+    if (empty) empty.style.display = 'block';
+    sgSay('В мелодии пока нет нот — играть нечего.', 'warn');
+    sgUpdateRunBtn();
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+  sgBuildKeys(sgNotes);
+  sgRenderKeys();
+  sgBuildTrack();
+  sgRenderTrack();
+  sgTrackHits = 0;
+  sgTrackErrors = 0;
+  sgTrackTime = 0;
+  sgTrackStart = 0;
+  sgTrackDone = false;
+  sgTrackRunning = true;
+  sgUpdateTrackHud();
+  sgUpdateRunBtn();
+  sgSay('Мелодия играет сама. Нажимай клавишу, когда нота коснётся золотой линии.', 'info');
+  sgTrackRAF = requestAnimationFrame(sgTrackFrame);
+}
+
+function sgTrackPress(id) {
+  if (!sgTrackRunning) {
+    if (!sgTrack.length || sgTrackDone) sgStartTrack();
+    return;
+  }
+  const tol = sgHitWindow();
+  let best = null;
+  sgTrack.forEach(function (n) {
+    if (n.hit || sgKeyOf(n.midi) !== id) return;
+    const d = Math.abs(sgTrackTime - n.startMs);
+    if (d <= tol && (!best || d < best.d)) best = { n: n, d: d };
+  });
+  const keyEl = sgKeyEl(id);
+  if (!best) {
+    sgTrackErrors++;
+    sgUpdateTrackHud();
+    if (keyEl) {
+      keyEl.classList.add('sg-shake');
+      setTimeout(function () { keyEl.classList.remove('sg-shake'); }, 420);
+    }
+    sgWrongTone();
+    let next = null;
+    sgTrack.forEach(function (n) {
+      if (n.hit || n.startMs + tol < sgTrackTime) return;
+      if (!next || n.startMs < next.startMs) next = n;
+    });
+    sgSay(next
+      ? 'Другая клавиша. Дальше нужна ' + sgKeyLabel(next.midi) + ' — «' + (next.syllable || '♪') + '».'
+      : 'Здесь пауза в мелодии — подожди следующую ноту.', 'bad');
+    return;
+  }
+  const n = best.n;
+  n.hit = true;
+  if (!n.played) { n.played = true; sgTrackPlayNote(n.midi, n.durMs); }
+  if (n.el) n.el.classList.add('hit');
+  if (keyEl) {
+    keyEl.classList.add('sg-key-active');
+    setTimeout(function () { keyEl.classList.remove('sg-key-active'); }, 160);
+  }
+  sgTrackHits++;
+  sgUpdateTrackHud();
+  sgSay(best.d > tol * 0.55 ? 'Попал, но чуть в сторону.' : 'Точно в струну!', 'good');
+}
+
+function sgTrackPause() {
+  if (!sgTrackRunning) return;
+  sgTrackRunning = false;
+  if (sgTrackRAF) { cancelAnimationFrame(sgTrackRAF); sgTrackRAF = null; }
+  sgSay('Пауза. Нажми «▶ Продолжить» — мелодия пойдёт дальше.', 'info');
+  sgUpdateRunBtn();
+}
+
+function sgTrackResume() {
+  if (sgTrackRunning || !sgTrack.length) return;
+  sgTrackRunning = true;
+  sgTrackStart = 0;
+  sgUpdateRunBtn();
+  sgTrackRAF = requestAnimationFrame(sgTrackFrame);
+}
+
+function sgFinishTrack() {
+  sgTrackRunning = false;
+  sgTrackDone = true;
+  if (sgTrackRAF) { cancelAnimationFrame(sgTrackRAF); sgTrackRAF = null; }
+  sgDrawTrack(sgTrackTime);
+  sgUpdateTrackHud();
+  sgUpdateRunBtn();
+  const total = sgTrack.length;
+  sgSay(sgTrackErrors === 0
+    ? 'Вся мелодия в струну! Точно: ' + sgTrackHits + ' из ' + total + ' 🎉'
+    : 'Мелодия проиграна. В струну: ' + sgTrackHits + ' из ' + total + ' · промахов: ' + sgTrackErrors + '.',
+    sgTrackErrors === 0 ? 'good' : 'info');
+}
+
+function sgAbortTrack() {
+  sgTrackRunning = false;
+  sgTrackDone = false;
+  if (sgTrackRAF) { cancelAnimationFrame(sgTrackRAF); sgTrackRAF = null; }
+  sgTrackTime = 0;
+  sgTrackStart = 0;
+  sgTrack = [];
+  sgTrackHits = 0;
+  sgTrackErrors = 0;
+  sgTrackLastCur = -1;
+  const box = sgEl('sgTrack');
+  if (box) box.innerHTML = '';
+}
+
+function sgApplyModeUI() {
+  const chips = document.querySelectorAll('.sg-mode-btn');
+  for (let i = 0; i < chips.length; i++) {
+    chips[i].classList.toggle('active', chips[i].dataset.mode === sgMode);
+  }
+  const stage = sgEl('sgStage');
+  if (stage) stage.classList.toggle('sg-mode-follow', sgMode === 'follow');
+  const hint = sgEl('sgModeHint');
+  if (hint) {
+    hint.textContent = sgMode === 'follow'
+      ? '«Вместе»: мелодия играет сама и не ждёт. Ноты падают на золотую линию — нажимай клавишу в момент касания.'
+      : '«Жду тебя»: мелодия стоит и ждёт нажатия. Держи клавишу столько, сколько длится нота, — так слышна её длительность.';
+  }
+  const bubble = sgEl('sgBubble');
+  if (bubble) {
+    bubble.style.display = 'none';
+    bubble.style.top = SG_BUBBLE_START + 'px';
+    bubble.classList.remove('sg-holding', 'sg-waiting', 'sg-popping');
+  }
+  const column = sgEl('sgColumn');
+  if (column) column.style.display = 'none';
+  sgUpdateRunBtn();
+}
+
+function sgSetMode(mode) {
+  if (mode !== 'follow' && mode !== 'wait') return;
+  if (mode === sgMode) return;
+  sgStop();
+  sgMode = mode;
+  try { LS.set('singer_mode_v1', mode); } catch (e) {}
+  sgApplyModeUI();
+  sgInit();
 }
 
 /* ===== ЗВУК ===== */
@@ -464,9 +841,11 @@ function sgToneStart(midi) {
   if (audioCtx.state === 'suspended') audioCtx.resume();
   const now = audioCtx.currentTime;
   const freq = midiToFreq(midi);
+  /* Тот же голос, что в игре «Мелодия»: мягкий треугольник, громкость 0.18.
+     Звук тянется, пока держишь клавишу, — поэтому слышна длительность ноты. */
   const gain = audioCtx.createGain();
   gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+  gain.gain.linearRampToValueAtTime(0.18, now + 0.015);
   gain.connect(analyserNode);
 
   const osc = audioCtx.createOscillator();
@@ -474,17 +853,8 @@ function sgToneStart(midi) {
   osc.frequency.setValueAtTime(freq, now);
   osc.connect(gain);
 
-  const osc2 = audioCtx.createOscillator();
-  const g2 = audioCtx.createGain();
-  osc2.type = 'sine';
-  osc2.frequency.setValueAtTime(freq * 2, now);
-  g2.gain.setValueAtTime(0.22, now);
-  osc2.connect(g2);
-  g2.connect(gain);
-
   osc.start(now);
-  osc2.start(now);
-  sgTone = { gain: gain, osc: osc, osc2: osc2, g2: g2 };
+  sgTone = { gain: gain, osc: osc };
   if (window.__vizHold) window.__vizHold(400);
 }
 
@@ -498,11 +868,8 @@ function sgToneStop() {
     t.gain.gain.setValueAtTime(t.gain.gain.value, now);
     t.gain.gain.linearRampToValueAtTime(0, now + 0.12);
     t.osc.stop(now + 0.14);
-    t.osc2.stop(now + 0.14);
     setTimeout(function () {
-      try {
-        t.osc.disconnect(); t.osc2.disconnect(); t.g2.disconnect(); t.gain.disconnect();
-      } catch (e) {}
+      try { t.osc.disconnect(); t.gain.disconnect(); } catch (e) {}
     }, 400);
   } catch (e) {}
 }
@@ -534,6 +901,8 @@ function sgKeyEl(id) {
 /* ===== ВХОД В РЕЖИМ ===== */
 
 function sgInit() {
+  sgLoadMode();
+  sgApplyModeUI();
   if (typeof melInit === 'function' && !window.__melReady) {
     try { melInit(); } catch (e) {}
   }

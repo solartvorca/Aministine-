@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="css/game.css?v=20261206-3">
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261205-5">
-<link rel="stylesheet" href="css/singer.css?v=20261206-1">
+<link rel="stylesheet" href="css/singer.css?v=20261206-5">
 </head>
 <body>
 <canvas id="solfVisualizer"></canvas>
@@ -455,13 +455,19 @@
   <!-- SINGER: слоги падают на клавиши -->
   <div id="appSinger">
     <h1 class="gradient-text">🎹 Слоги на нотах</h1>
-    <p class="hint" style="text-align:center;">Слог летит кружком на свою клавишу. Когда кружок коснётся золотой линии — нажми эту клавишу и держи, пока кольцо не замкнётся: кольцо и есть длительность ноты. Мелодия ждёт твоего нажатия и сама дальше не идёт.</p>
+    <p class="hint" style="text-align:center;">Два способа разучить мелодию. «🎵 Вместе» — мелодия играет сама и не ждёт: нажимай клавишу в тот момент, когда падающая нота касается золотой линии. «🤝 Жду тебя» — мелодия стоит и ждёт твоего нажатия: держи клавишу, пока кольцо не замкнётся, и услышишь длительность ноты.</p>
 
     <div class="panel sg-panel">
+      <div class="sg-modes" role="group" aria-label="Режим разучивания">
+        <button type="button" class="sg-mode-btn" data-mode="follow" onclick="sgSetMode('follow')">🎵 Вместе</button>
+        <button type="button" class="sg-mode-btn" data-mode="wait" onclick="sgSetMode('wait')">🤝 Жду тебя</button>
+      </div>
+      <div class="sg-mode-hint" id="sgModeHint"></div>
       <div class="sg-hud" id="sgHud"></div>
       <div class="sg-strip" id="sgStrip"></div>
 
       <div class="sg-stage" id="sgStage">
+        <div class="sg-track" id="sgTrack"></div>
         <div class="sg-column" id="sgColumn"></div>
         <div class="sg-line"><span>нажми здесь</span></div>
         <div class="sg-bubble" id="sgBubble"><span class="sg-bubble-text" id="sgBubbleText">ма</span></div>
@@ -500,7 +506,7 @@
 <script src="js/game.js?v=20261206-4"></script>
 <script src="js/melody.js?v=20261205-5"></script>
 <script src="js/digits.js?v=20261206-7"></script>
-<script src="js/singer.js?v=20261206-1"></script>
+<script src="js/singer.js?v=20261206-5"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
 </html>
