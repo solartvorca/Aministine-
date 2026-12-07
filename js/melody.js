@@ -1506,6 +1506,44 @@ function melSplitTextToNotes() {
   }
 }
 
+/* Раскладываем весь текст по уже стоящим нотам — слева направо.
+   Удобно, когда мелодия загружена из MIDI и слогов в тексте ровно столько же:
+   ноты, высоты и длительности не трогаем, только подписываем слоги. */
+function melApplyTextToNotes() {
+  const status = document.getElementById('melTextStatus');
+  const syllables = melTextSyllables().filter(function (s) { return s !== null; });
+  if (!syllables.length) {
+    if (status) status.textContent = 'Впиши или вставь текст песни.';
+    return;
+  }
+  const notes = melMelody.slice().sort(function (a, b) {
+    return a.step - b.step || a.midi - b.midi;
+  });
+  if (!notes.length) {
+    if (status) status.textContent = 'В мелодии пока нет нот — сначала загрузи MIDI или поставь ноты на сетке.';
+    return;
+  }
+  const count = Math.min(syllables.length, notes.length);
+  for (let i = 0; i < count; i++) notes[i].syllable = syllables[i];
+  melSelected = notes[0];
+  melSaveState();
+  melRenderRoll();
+  melRenderKaraoke();
+  melRenderEditor();
+  melScrollToSelected();
+  if (status) {
+    if (syllables.length === notes.length) {
+      status.textContent = 'Разложил ' + count + ' слогов по ' + notes.length + ' нотам — по порядку. Ноты и длительности остались как были.';
+    } else if (syllables.length > notes.length) {
+      status.textContent = 'Слогов ' + syllables.length + ', а нот ' + notes.length +
+        ' — по нотам легли первые ' + count + ', ещё ' + (syllables.length - notes.length) + ' не поместилось.';
+    } else {
+      status.textContent = 'Нот ' + notes.length + ', а слогов ' + count +
+        ' — разложил все слоги, последние ' + (notes.length - count) + ' нот не тронул.';
+    }
+  }
+}
+
 function melClearText() {
   const ta = document.getElementById('melTextInput');
   const status = document.getElementById('melTextStatus');

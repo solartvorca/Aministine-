@@ -408,6 +408,7 @@
           <textarea id="melTextInput" class="mel-text-input" rows="3" placeholder="Вставь текст песни — он разобьётся на слоги и ляжет на ноты по порядку. Дальше двигай каждый слог вверх и вниз."></textarea>
           <div class="mel-text-actions">
             <button class="btn-secondary" onclick="melSplitTextToNotes()">✂️ Разбить текст на слоги</button>
+            <button class="btn-secondary" onclick="melApplyTextToNotes()" title="Подписать слогами уже стоящие ноты — например, загруженные из MIDI. Ноты и длительности не меняются.">🎯 Разложить текст по нотам</button>
             <button class="btn-secondary" onclick="melClearText()">Очистить текст</button>
             <span class="mel-word-status" id="melTextStatus"></span>
           </div>
@@ -504,7 +505,7 @@
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261206-4"></script>
-<script src="js/melody.js?v=20261205-5"></script>
+<script src="js/melody.js?v=20261207-2"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261206-5"></script>
 <script src="js/app.js?v=20261203-5"></script>
