@@ -7,7 +7,8 @@
 
 let melSteps = 16;             // шагов (четвертей); растёт под длину текста
 const MEL_MAX_STEPS = 256;     // предел длины мелодии (64 такта)
-const MEL_BARS = 4;            // такта по 4 шага
+const MEL_BARS = 4;            // базовый аккордовый ряд — 4 такта
+const MEL_MAX_BARS = 16;       // предел аккордового ряда
 const MEL_BEATS = 4;           // шагов в такте
 const MEL_DIVISION = 480;      // тиков MIDI на четверть
 const MEL_COL_W = 44;          // ширина шага на экране
@@ -42,6 +43,8 @@ let melKey = 0;                 // 0 = До
 let melMode = 'major';
 let melMelody = [];             // { step, midi, syllable }
 let melChords = [];             // { degree } или { pc, quality }
+let melBars = MEL_BARS;         // сколько тактов в аккордовом ряду
+let melChordAppend = false;     // загрузка MIDI пристраивается в конец ряда
 let melPage = 'melody';
 let melSelected = null;
 let melPlaying = false;
@@ -71,6 +74,7 @@ function melSaveState() {
 
 function melLoadState() {
   const raw = LS.get('melody_state_v1', '');
+  let savedBars = 0;
   if (raw) {
     try {
       const s = JSON.parse(raw);
@@ -90,17 +94,18 @@ function melLoadState() {
         if (typeof s.loopFrom === 'number') melLoopFrom = Math.max(0, s.loopFrom | 0);
         if (typeof s.loopTo === 'number') melLoopTo = Math.max(0, s.loopTo | 0);
         if (Array.isArray(s.chords)) {
-          melChords = s.chords.slice(0, MEL_BARS).map(function (c) {
+          melChords = s.chords.slice(0, MEL_MAX_BARS).map(function (c) {
             if (!c) return null;
             if (typeof c.degree === 'number') return { degree: ((c.degree % 7) + 7) % 7 };
             if (typeof c.pc === 'number') return { pc: ((c.pc % 12) + 12) % 12, quality: c.quality || 'maj' };
             return null;
           });
+          if (typeof s.bars === 'number') savedBars = s.bars;
         }
       }
     } catch (e) { console.warn('Мелодия: не удалось прочитать сохранение', e); }
   }
-  while (melChords.length < MEL_BARS) melChords.push(null);
+  melEnsureBars(savedBars || Math.max(MEL_BARS, melChords.length));
   if (!melChords.some(Boolean)) {
     [0, 5, 3, 4].forEach(function (d, i) { melChords[i] = { degree: d }; });
   }
@@ -116,6 +121,23 @@ function melFitRange() {
   let low = MEL_BOTTOM_MIDI;
   melMelody.forEach(function (n) { if (n.midi < low) low = n.midi; });
   melLowMidi = Math.max(24, Math.min(MEL_BOTTOM_MIDI, Math.floor(low / 12) * 12));
+}
+
+/* Сколько тактов в аккордовом ряду: минимум 4, максимум 16.
+   Массив аккордов всегда ровно этой длины. */
+function melEnsureBars(n) {
+  const want = Math.max(MEL_BARS, Math.min(MEL_MAX_BARS, Math.round(Number(n) || MEL_BARS)));
+  melBars = want;
+  while (melChords.length < melBars) melChords.push(null);
+  if (melChords.length > melBars) melChords.length = melBars;
+  return melBars;
+}
+
+/* Последний такт, в котором вообще есть аккорд (-1 — ряд пустой) */
+function melLastChordBar() {
+  let last = -1;
+  for (let i = 0; i < melChords.length; i++) if (melChords[i]) last = i;
+  return last;
 }
 
 /* Подгоняем длину мелодии под самую дальнюю ноту */
@@ -330,7 +352,7 @@ function melRenderGhost() {
   ghost.style.paddingLeft = '46px';
   const barCount = Math.ceil(melSteps / MEL_BEATS);
   for (let bar = 0; bar < barCount; bar++) {
-    const chordAtBar = melChords[bar % MEL_BARS];
+    const chordAtBar = melChords[bar % melBars];
     const info = melChordInfo(chordAtBar);
     const block = document.createElement('div');
     block.className = 'mel-ghost-block' + (info ? '' : ' empty');
@@ -352,7 +374,7 @@ function melRenderRoll() {
   /* ноты аккордов каждого такта — рисуем их фоном под мелодией */
   const barTones = [];
   for (let b = 0; b < Math.ceil(melSteps / MEL_BEATS); b++) {
-    const info = melChordInfo(melChords[b % MEL_BARS]);
+    const info = melChordInfo(melChords[b % melBars]);
     barTones.push(info ? melChordMidis(info) : []);
   }
   for (let midi = MEL_TOP_MIDI; midi >= melLowMidi; midi--) {
@@ -415,7 +437,7 @@ function melRenderKeyboard() {
   kb.innerHTML = '';
   const scalePcs = melScalePcs();
   const activeBar = melCurrentStep >= 0 ? Math.floor(melCurrentStep / MEL_BEATS) : 0;
-  const chord = melChordInfo(melChords[activeBar % MEL_BARS]);
+  const chord = melChordInfo(melChords[activeBar % melBars]);
   const chordPcs = chord ? chord.pcs : [];
 
   const whites = [];
@@ -475,7 +497,7 @@ let melChordSelected = null;   // такт выбранного аккорда
 
 /* Ноты аккорда такта в том виде, в каком они звучат */
 function melChordVoicing(bar) {
-  const info = melChordInfo(melChords[bar % MEL_BARS]);
+  const info = melChordInfo(melChords[bar % melBars]);
   return info ? melChordMidis(info) : [];
 }
 
@@ -490,7 +512,7 @@ function melRenderChordRoll() {
   if (head) {
     head.innerHTML = '';
     head.style.paddingLeft = '46px';
-    for (let bar = 0; bar < MEL_BARS; bar++) {
+    for (let bar = 0; bar < melBars; bar++) {
       const info = melChordInfo(melChords[bar]);
       const b = document.createElement('div');
       b.className = 'mel-ghost-block';
@@ -519,7 +541,7 @@ function melRenderChordRoll() {
 
     const cells = document.createElement('div');
     cells.className = 'mel-cells';
-    for (let bar = 0; bar < MEL_BARS; bar++) {
+    for (let bar = 0; bar < melBars; bar++) {
       const cell = document.createElement('div');
       cell.className = 'mel-chord-cell';
       cell.style.width = barW + 'px';
@@ -582,12 +604,12 @@ function melSnapChordRoot(desiredMidi) {
 }
 
 function melSetChordRoot(bar, desiredMidi) {
-  while (melChords.length < MEL_BARS) melChords.push(null);
-  melChords[bar % MEL_BARS] = melSnapChordRoot(desiredMidi);
+  melEnsureBars(melBars);
+  melChords[bar % melBars] = melSnapChordRoot(desiredMidi);
 }
 
 function melPlayChord(bar, dur) {
-  const info = melChordInfo(melChords[bar % MEL_BARS]);
+  const info = melChordInfo(melChords[bar % melBars]);
   if (!info) return;
   melChordMidis(info).forEach(function (m) { melTone(m, dur || 1, 0.075, 'sine'); });
 }
@@ -1059,7 +1081,7 @@ function melSnapshot() {
       if (!c) return null;
       if (typeof c.degree === 'number') return { degree: c.degree | 0 };
       return { pc: c.pc | 0, quality: c.quality || 'maj' };
-    }),
+    }), bars: melBars,
     loop: !!melLoop, loopFrom: melLoopFrom | 0, loopTo: melLoopTo | 0,
     text: ta ? ta.value : LS.get('melody_text_v1', '')
   };
@@ -1068,7 +1090,7 @@ function melSnapshot() {
 function melPersistState() {
   LS.set('melody_state_v1', JSON.stringify({
     bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
-    melody: melMelody, chords: melChords,
+    melody: melMelody, chords: melChords, bars: melBars,
     loop: melLoop, loopFrom: melLoopFrom, loopTo: melLoopTo,
     text: (document.getElementById('melTextInput') || {}).value || ''
   }));
@@ -1093,14 +1115,14 @@ function melApplySnapshot(s) {
     if (typeof s.loopFrom === 'number') melLoopFrom = Math.max(0, s.loopFrom | 0);
     if (typeof s.loopTo === 'number') melLoopTo = Math.max(0, s.loopTo | 0);
     if (Array.isArray(s.chords)) {
-      melChords = s.chords.slice(0, MEL_BARS).map(function (c) {
+      melChords = s.chords.slice(0, MEL_MAX_BARS).map(function (c) {
         if (!c) return null;
         if (typeof c.degree === 'number') return { degree: ((c.degree % 7) + 7) % 7 };
         if (typeof c.pc === 'number') return { pc: ((c.pc % 12) + 12) % 12, quality: c.quality || 'maj' };
         return null;
       });
     }
-    while (melChords.length < MEL_BARS) melChords.push(null);
+    melEnsureBars(typeof s.bars === 'number' ? s.bars : Math.max(MEL_BARS, melChords.length));
     const ta = document.getElementById('melTextInput');
     if (ta) { ta.value = (typeof s.text === 'string') ? s.text : ''; LS.set('melody_text_v1', ta.value); }
     melSelected = null;
@@ -1584,6 +1606,7 @@ function melClearMelody() {
 
 function melClearChords() {
   if (!confirm('Убрать все аккорды?')) return;
+  melEnsureBars(MEL_BARS);
   melChords = [null, null, null, null];
   melSaveState();
   melRenderAll();
@@ -1833,7 +1856,7 @@ function melPlayStep(step, stepSec) {
     if (n.step === step) melTone(n.midi, Math.max(0.18, stepSec * 0.95 * (n.len || 1)), 0.18);
   });
   if (step % MEL_BEATS === 0) {
-    const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS) % MEL_BARS]);
+    const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS) % melBars]);
     if (info) {
       melChordMidis(info).forEach(function (midi) {
         melTone(midi, stepSec * MEL_BEATS * 0.92, 0.06, 'sine');
@@ -1962,9 +1985,9 @@ function melBuildMidiBytes() {
   const chordEvents = [
     { tick: 0, bytes: melMetaText(0x03, 'Chords') }
   ];
-  const exportBars = Math.ceil(melSteps / MEL_BEATS);
+  const exportBars = Math.max(Math.ceil(melSteps / MEL_BEATS), melLastChordBar() + 1);
   for (let bar = 0; bar < exportBars; bar++) {
-    const info = melChordInfo(melChords[bar % MEL_BARS]);
+    const info = melChordInfo(melChords[bar % melBars]);
     if (!info) continue;
     const start = bar * MEL_BEATS * MEL_DIVISION;
     const dur = Math.round(MEL_BEATS * MEL_DIVISION * 0.95);
@@ -2174,6 +2197,100 @@ function melDetectKey(notes) {
   return best;
 }
 
+/* Аккорды из MIDI: разбираем файл по тактам и решаем, заменить ряд
+   или пристроить новые такты в конец (режим «Продолжить ряд»). */
+function melApplyChordImport(parsed) {
+  const status = document.getElementById('melStatus');
+  const quarter = Math.max(1, parsed.division || MEL_DIVISION);
+  const channel1 = parsed.notes.filter(function (n) { return n.channel === 1; });
+  const chordSource = channel1.length ? channel1 : parsed.notes;
+
+  let lastTick = 0;
+  chordSource.forEach(function (n) {
+    const end = n.tick + (n.dur || 0);
+    if (end > lastTick) lastTick = end;
+  });
+  const fileBars = Math.max(1, Math.ceil(lastTick / (MEL_BEATS * quarter)));
+
+  const loaded = [];
+  for (let bar = 0; bar < fileBars; bar++) {
+    const from = bar * MEL_BEATS * quarter;
+    const to = (bar + 1) * MEL_BEATS * quarter;
+    const inBar = chordSource.filter(function (n) { return n.tick >= from && n.tick < to; });
+    if (!inBar.length) { loaded.push(null); continue; }
+    inBar.sort(function (a, b) { return a.note - b.note; });
+    const root = inBar[0].note;
+    const pcs = inBar.map(function (n) { return n.note % 12; });
+    const hasMajor = pcs.indexOf((root + 4) % 12) >= 0;
+    const hasMinor = pcs.indexOf((root + 3) % 12) >= 0;
+    const hasDim = pcs.indexOf((root + 6) % 12) >= 0;
+    loaded.push({
+      pc: root % 12,
+      quality: hasMajor ? 'maj' : (hasMinor && hasDim ? 'dim' : (hasMinor ? 'min' : 'maj'))
+    });
+  }
+  while (loaded.length && !loaded[loaded.length - 1]) loaded.pop();
+  if (!loaded.length) {
+    if (status) status.textContent = 'В этом MIDI не нашлось аккордов — попробуй другой файл.';
+    return;
+  }
+
+  const append = !!melChordAppend;
+  const startBar = append ? melLastChordBar() + 1 : 0;
+  if (startBar >= MEL_MAX_BARS) {
+    if (status) status.textContent = 'Аккордовый ряд уже самый длинный (' + MEL_MAX_BARS + ' тактов).';
+    return;
+  }
+
+  /* Сколько тактов реально влезет */
+  const room = MEL_MAX_BARS - startBar;
+  const cut = loaded.length > room;
+  const part = cut ? loaded.slice(0, room) : loaded;
+
+  if (append) {
+    melEnsureBars(startBar + part.length);
+    part.forEach(function (c, i) { melChords[startBar + i] = c; });
+  } else {
+    melEnsureBars(Math.max(MEL_BARS, part.length));
+    melChords = part.slice();
+    melEnsureBars(Math.max(MEL_BARS, part.length));
+  }
+
+  melChordSelected = append ? startBar : 0;
+  melSaveState();
+  melRenderAll();
+  melScrollChordsToBar(melChordSelected);
+
+  if (status) {
+    const firstBar = startBar + 1;
+    const lastBar = startBar + part.length;
+    let msg = append
+      ? 'Ряд продолжен: такты ' + firstBar + '–' + lastBar + ', всего ' + melBars + ' тактов аккордов.'
+      : 'Аккорды загружены из MIDI: ' + part.length + ' такт(ов), всего ' + melBars + ' тактов.';
+    if (cut) msg += ' В файле ещё есть аккорды, но дальше ' + MEL_MAX_BARS + ' тактов ряд не растёт.';
+    status.textContent = msg;
+  }
+}
+
+/* Прокрутить сетку аккордов к нужному такту */
+function melScrollChordsToBar(bar) {
+  const cell = document.querySelector('#melChordRoll .mel-chord-cell[data-bar="' + bar + '"]');
+  if (cell && cell.scrollIntoView) cell.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
+/* Включить/выключить режим «Продолжить ряд» */
+function melSetChordAppend(on) {
+  melChordAppend = !!on;
+  const box = document.getElementById('melChordAppend');
+  if (box) box.checked = melChordAppend;
+  const status = document.getElementById('melStatus');
+  if (status) {
+    status.textContent = melChordAppend
+      ? 'Загрузка MIDI теперь добавляет такты в конец аккордового ряда.'
+      : 'Загрузка MIDI снова заменяет аккордовый ряд файлом.';
+  }
+}
+
 function melApplyImport(parsed) {
   const status = document.getElementById('melStatus');
   if (parsed.bpm) {
@@ -2185,28 +2302,9 @@ function melApplyImport(parsed) {
   const channel0 = parsed.notes.filter(function (n) { return n.channel === 0; });
   const channel1 = parsed.notes.filter(function (n) { return n.channel === 1; });
   const melodySource = channel0.length ? channel0 : parsed.notes;
-  const chordSource = channel1.length ? channel1 : parsed.notes;
 
   if (melPage === 'chords') {
-    for (let bar = 0; bar < MEL_BARS; bar++) {
-      const from = bar * MEL_BEATS * quarter;
-      const to = (bar + 1) * MEL_BEATS * quarter;
-      const inBar = chordSource.filter(function (n) { return n.tick >= from && n.tick < to; });
-      if (!inBar.length) { melChords[bar] = null; continue; }
-      inBar.sort(function (a, b) { return a.note - b.note; });
-      const root = inBar[0].note;
-      const pcs = inBar.map(function (n) { return n.note % 12; });
-      const hasMajor = pcs.indexOf((root + 4) % 12) >= 0;
-      const hasMinor = pcs.indexOf((root + 3) % 12) >= 0;
-      const hasDim = pcs.indexOf((root + 6) % 12) >= 0;
-      melChords[bar] = {
-        pc: root % 12,
-        quality: hasMajor ? 'maj' : (hasMinor && hasDim ? 'dim' : (hasMinor ? 'min' : 'maj'))
-      };
-    }
-    melSaveState();
-    melRenderAll();
-    if (status) status.textContent = 'Аккорды загружены из MIDI (' + parsed.notes.length + ' нот).';
+    melApplyChordImport(parsed);
     return;
   }
 

@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
 <link rel="stylesheet" href="css/game.css?v=20261206-3">
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
-<link rel="stylesheet" href="css/melody.css?v=20261207-5">
+<link rel="stylesheet" href="css/melody.css?v=20261207-6">
 <link rel="stylesheet" href="css/singer.css?v=20261206-5">
 </head>
 <body>
@@ -453,9 +453,10 @@
 
         <div class="mel-keyboard" id="melKeyboard"></div>
         <div class="mel-actions">
+          <label class="mel-append-toggle"><input type="checkbox" id="melChordAppend" onchange="melSetChordAppend(this.checked)"> ➕ Продолжать ряд: MIDI добавляется в конец</label>
           <button class="btn-secondary" onclick="melClearChords()">🗑 Очистить аккорды</button>
         </div>
-        <p class="hint">Четыре такта аккордов — они идут по кругу под всей мелодией. Тяни большой аккорд вверх-вниз пальцем или мышью: он переезжает по нотам лада. Нажми на пустую клетку — аккорд встанет на эту высоту. Эти же аккорды видны бледным фоном на странице мелодии, чтобы писать ноты поверх них.</p>
+        <p class="hint">Аккордовый ряд можно удлинять: поставь галочку «Продолжать ряд» и загрузи ещё один MIDI — его такты встанут после последнего записанного, до 16 тактов. Без галочки файл заменяет ряд. Аккорды идут по кругу под всей мелодией. Тяни большой аккорд вверх-вниз пальцем или мышью: он переезжает по нотам лада. Нажми на пустую клетку — аккорд встанет на эту высоту. Эти же аккорды видны бледным фоном на странице мелодии, чтобы писать ноты поверх них.</p>
       </div>
     </div>
     <button class="mel-undo-fab" id="melUndoFab" onclick="melUndo()" disabled aria-label="Вернуть назад" title="Вернуть назад">↩</button>
@@ -515,7 +516,7 @@
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261206-4"></script>
-<script src="js/melody.js?v=20261207-5"></script>
+<script src="js/melody.js?v=20261207-6"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261206-5"></script>
 <script src="js/app.js?v=20261203-5"></script>

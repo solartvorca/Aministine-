@@ -784,3 +784,24 @@ body.mel-dragging{
   #appMelody .mel-manual-title{width:100%;font-size:15px;}
   .mel-syl-chip{padding:5px 10px;font-size:13px;}
 }
+
+/* Аккордовый ряд: галочка «Продолжать ряд» */
+.mel-append-toggle{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 14px;
+  border:1px solid rgba(255,217,138,0.28);
+  border-radius:10px;
+  font-size:13px;
+  letter-spacing:.4px;
+  color:var(--mel-gold);
+  cursor:pointer;
+  user-select:none;
+}
+.mel-append-toggle input{
+  width:16px;
+  height:16px;
+  accent-color:var(--mel-gold);
+  cursor:pointer;
+}
