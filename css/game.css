@@ -213,6 +213,16 @@
   color: var(--accent);
   box-shadow: 0 0 14px rgba(138,180,255,0.22);
 }
+/* Подпись режима «По мелодии MIDI»: видна только когда режим включён */
+.game-sound-status{
+  display: none;
+  max-width: 640px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.game-sound-status.show{ display: block; }
 
 .game-controls {
   margin-top: 20px;

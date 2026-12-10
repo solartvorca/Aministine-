@@ -7,7 +7,7 @@
 <title>Связь с ИстинаВсевышним — Sound & Game Edition</title>
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
-<link rel="stylesheet" href="css/game.css?v=20261206-3">
+<link rel="stylesheet" href="css/game.css?v=20261210-1">
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261207-6">
 <link rel="stylesheet" href="css/singer.css?v=20261206-5">
@@ -203,8 +203,10 @@
         <span class="game-sound-label">Звук:</span>
         <button class="sound-mode-chip" data-gmode="mute" onclick="setGameSoundMode('mute')" title="Полная тишина">🔇 Без звука</button>
         <button class="sound-mode-chip" data-gmode="notes" onclick="setGameSoundMode('notes')" title="У каждой буквы своя нота">🎵 Ноты букв</button>
+        <button class="sound-mode-chip" data-gmode="melody" onclick="setGameSoundMode('melody')" title="Каждая новая буква получает следующую ноту из загруженного MIDI — по порядку">🎼 По мелодии MIDI</button>
         <button class="sound-mode-chip" data-gmode="sum" onclick="setGameSoundMode('sum')" title="Прежний отклик: 528 Гц / 174 Гц">🔔 Отклик</button>
       </div>
+      <div class="game-sound-status" id="gameMelodyStatus"></div>
 
       <div class="game-mode-row">
         <span class="game-sound-label">Буквы:</span>
@@ -515,7 +517,7 @@
 <script src="js/vechnoe.js?v=20261203-5"></script>
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
-<script src="js/game.js?v=20261206-4"></script>
+<script src="js/game.js?v=20261210-1"></script>
 <script src="js/melody.js?v=20261207-6"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261206-5"></script>

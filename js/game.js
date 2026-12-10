@@ -255,10 +255,11 @@ function loadGameRays(){
 loadGameRays();
 
 /* ===== ЗВУК ИГРЫ =====
-   mute  — без звука
-   notes — у каждой буквы своя нота (по умолчанию)
-   sum   — прежний отклик: 528 Гц за верный ответ, 174 Гц за ошибку */
-const GAME_SOUND_MODES = ["mute", "notes", "sum"];
+   mute   — без звука
+   notes  — у каждой буквы своя нота (по умолчанию)
+   melody — ноты идут по порядку из загруженного MIDI
+   sum    — прежний отклик: 528 Гц за верный ответ, 174 Гц за ошибку */
+const GAME_SOUND_MODES = ["mute", "notes", "melody", "sum"];
 let gameSoundMode = "notes";
 
 /* Каждой букве алфавита — своя ступень: 33 ноты подряд от До 3-й октавы.
@@ -272,10 +273,76 @@ const PENTATONIC_CLASSES = [0, 2, 4, 7, 9];
 let lastGameLetter = null;
 let recentGameLetters = [];
 
+/* Ноты мелодии из MIDI идут по порядку: каждая следующая буква получает
+   следующую ноту. Кончилась мелодия — начинаем её снова. */
+let gameMelodyPos = 0;
+let gameMelodyMidi = null;
+
+function gameMelodyNotes(){
+  if (typeof melMelody !== 'undefined' && Array.isArray(melMelody) && melMelody.length){
+    return melMelody
+      .filter(function(n){ return n && typeof n.midi === 'number' && n.midi > 0; })
+      .slice()
+      .sort(function(a, b){ return (a.step || 0) - (b.step || 0); });
+  }
+  /* страница «Мелодия» ещё не открывалась — берём сохранение из браузера */
+  const raw = LS.get('melody_state_v1', '');
+  if (!raw) return [];
+  try {
+    const s = JSON.parse(raw);
+    if (!s || !Array.isArray(s.melody)) return [];
+    return s.melody
+      .filter(function(n){ return n && typeof n.midi === 'number' && n.midi > 0; })
+      .slice()
+      .sort(function(a, b){ return (a.step || 0) - (b.step || 0); });
+  } catch (e) { return []; }
+}
+
+function resetGameMelody(){
+  gameMelodyPos = 0;
+  gameMelodyMidi = null;
+  updateGameMelodyStatus();
+}
+
+/* Берём следующую ноту мелодии для новой буквы */
+function nextGameMelodyMidi(){
+  const notes = gameMelodyNotes();
+  if (!notes.length){
+    gameMelodyMidi = null;
+  } else {
+    if (gameMelodyPos >= notes.length) gameMelodyPos = 0;
+    gameMelodyMidi = notes[gameMelodyPos].midi;
+    gameMelodyPos++;
+  }
+  updateGameMelodyStatus();
+  return gameMelodyMidi;
+}
+
+function updateGameMelodyStatus(){
+  const el = document.getElementById('gameMelodyStatus');
+  if (!el) return;
+  const on = gameSoundMode === 'melody';
+  el.classList.toggle('show', on);
+  if (!on) return;
+  const notes = gameMelodyNotes();
+  if (!notes.length){
+    el.textContent = 'Мелодии пока нет. Загрузи MIDI в разделе «Мелодия» — и каждая новая буква получит следующую ноту по порядку.';
+    return;
+  }
+  const pos = gameMelodyPos > 0 ? gameMelodyPos : 1;
+  const midi = gameMelodyMidi;
+  const name = (typeof MEL_NOTE_NAMES !== 'undefined' && typeof midi === 'number')
+    ? MEL_NOTE_NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1)
+    : '';
+  el.textContent = 'Звук по мелодии из MIDI: нот всего ' + notes.length + ', сейчас звучит ' +
+    Math.min(pos, notes.length) + '-я' + (name ? ' (' + name + ')' : '') + '.';
+}
+
 function loadGameSoundMode(){
   const saved = LS.get('game_sound', 'notes');
   gameSoundMode = GAME_SOUND_MODES.indexOf(saved) >= 0 ? saved : 'notes';
   applyGameSoundModeButtons();
+  updateGameMelodyStatus();
 }
 
 function setGameSoundMode(mode){
@@ -283,6 +350,8 @@ function setGameSoundMode(mode){
   gameSoundMode = mode;
   LS.set('game_sound', mode);
   applyGameSoundModeButtons();
+  if (mode === 'melody') resetGameMelody();
+  else updateGameMelodyStatus();
 }
 
 function applyGameSoundModeButtons(){
@@ -295,6 +364,13 @@ function playGameLetterSound(letter, isCorrect){
   if (gameSoundMode === 'mute') return;
   if (gameSoundMode === 'sum'){
     playSumTone(isCorrect ? 528 : 174);
+    return;
+  }
+  if (gameSoundMode === 'melody'){
+    /* нота из мелодии; ошибка — та же нота октавой ниже и тише */
+    const melMidi = gameMelodyMidi || LETTER_NOTE[letter] || GAME_NOTE_BASE;
+    if (isCorrect) playGameNote(melMidi, 1.1, 0.16);
+    else playGameNote(melMidi - 12, 0.7, 0.1);
     return;
   }
   const midi = LETTER_NOTE[letter] || GAME_NOTE_BASE;
@@ -639,6 +715,7 @@ function startNewGame() {
   }
   currentGameLetter = picked;
   lastGameLetter = currentGameLetter;
+  if (gameSoundMode === 'melody') nextGameMelodyMidi();
   currentGameNumber = NEURO_VALUES[currentGameLetter] || 1;
   const color = NEURO_COLORS[currentGameNumber];
   const shape = NEURO_SHAPES[currentGameLetter] || 'circle';
