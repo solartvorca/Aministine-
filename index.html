@@ -7,7 +7,7 @@
 <title>Связь с ИстинаВсевышним — Sound & Game Edition</title>
 <link rel="stylesheet" href="css/base.css?v=20261203-5">
 <link rel="stylesheet" href="css/audio.css?v=20261203-5">
-<link rel="stylesheet" href="css/game.css?v=20261210-1">
+<link rel="stylesheet" href="css/game.css?v=20261210-2">
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261207-6">
 <link rel="stylesheet" href="css/singer.css?v=20261206-5">
@@ -207,6 +207,13 @@
         <button class="sound-mode-chip" data-gmode="sum" onclick="setGameSoundMode('sum')" title="Прежний отклик: 528 Гц / 174 Гц">🔔 Отклик</button>
       </div>
       <div class="game-sound-status" id="gameMelodyStatus"></div>
+
+      <div class="game-sound-row game-midi-row">
+        <span class="game-sound-label">MIDI для игры:</span>
+        <label class="sound-mode-chip game-midi-upload" title="Свой MIDI только для игры «Угадай Букву». Мелодию и аккорды из раздела «Мелодия» это не меняет.">📂 Загрузить MIDI для игры<input type="file" id="gameMidiFile" accept=".mid,.midi,audio/midi" onchange="gameLoadMidiFile(this)" hidden></label>
+        <button class="sound-mode-chip" onclick="gameClearMidi()" title="Убрать свой MIDI — игра снова возьмёт мелодию из раздела «Мелодия»">🗑 Убрать</button>
+        <span class="game-midi-name" id="gameMidiName"></span>
+      </div>
 
       <div class="game-mode-row">
         <span class="game-sound-label">Буквы:</span>
@@ -517,7 +524,7 @@
 <script src="js/vechnoe.js?v=20261203-5"></script>
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
-<script src="js/game.js?v=20261210-1"></script>
+<script src="js/game.js?v=20261210-2"></script>
 <script src="js/melody.js?v=20261207-6"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261206-5"></script>

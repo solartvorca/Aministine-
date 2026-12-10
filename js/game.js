@@ -278,7 +278,85 @@ let recentGameLetters = [];
 let gameMelodyPos = 0;
 let gameMelodyMidi = null;
 
+/* Свой MIDI только для игры «Угадай Букву». Он не трогает мелодию
+   и аккорды из раздела «Мелодия» — это отдельный файл. */
+const GAME_MIDI_KEY = 'game_midi_v1';
+let gameMidiTrack = [];   // ноты своего файла: { step, midi }, по порядку
+let gameMidiName = '';
+
+function gameLoadMidiTrack(){
+  const raw = LS.get(GAME_MIDI_KEY, '');
+  if (!raw) { gameMidiTrack = []; gameMidiName = ''; return; }
+  try {
+    const s = JSON.parse(raw);
+    gameMidiName = (s && s.name) ? String(s.name) : '';
+    gameMidiTrack = (s && Array.isArray(s.notes)) ? s.notes
+      .filter(function(n){ return n && typeof n.midi === 'number' && n.midi > 0; })
+      .map(function(n, i){ return { step: (typeof n.step === 'number' ? n.step : i), midi: n.midi }; })
+      .sort(function(a, b){ return a.step - b.step; }) : [];
+  } catch (e) { gameMidiTrack = []; gameMidiName = ''; }
+}
+
+/* Кнопка «Загрузить MIDI для игры» */
+function gameLoadMidiClick(){
+  const input = document.getElementById('gameMidiFile');
+  if (input) input.click();
+}
+
+function gameLoadMidiFile(input){
+  const file = input && input.files ? input.files[0] : null;
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    try {
+      if (typeof melParseMidi !== 'function') throw new Error('нет разбора MIDI');
+      const parsed = melParseMidi(reader.result);
+      let notes = (parsed && Array.isArray(parsed.notes)) ? parsed.notes.slice() : [];
+      if (typeof melPickMelodyNotes === 'function') notes = melPickMelodyNotes(notes);
+      notes = notes
+        .filter(function(n){ return n && typeof n.note === 'number'; })
+        .sort(function(a, b){ return (a.tick || 0) - (b.tick || 0); });
+      if (!notes.length) throw new Error('в файле нет нот');
+      gameMidiTrack = notes.map(function(n, i){ return { step: i, midi: n.note }; });
+      gameMidiName = file.name || 'MIDI';
+      LS.set(GAME_MIDI_KEY, JSON.stringify({ name: gameMidiName, notes: gameMidiTrack }));
+      updateGameMidiName();
+      if (gameSoundMode !== 'melody') setGameSoundMode('melody');
+      else resetGameMelody();
+    } catch (err) {
+      const el = document.getElementById('gameMelodyStatus');
+      if (el){
+        el.classList.add('show');
+        el.textContent = 'Не получилось прочитать MIDI: ' + err.message;
+      }
+    }
+    input.value = '';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function gameClearMidi(){
+  gameMidiTrack = [];
+  gameMidiName = '';
+  LS.set(GAME_MIDI_KEY, '');
+  resetGameMelody();
+  updateGameMidiName();
+}
+
+function updateGameMidiName(){
+  const el = document.getElementById('gameMidiName');
+  if (!el) return;
+  if (gameMidiTrack.length){
+    el.textContent = 'Свой файл: ' + (gameMidiName || 'MIDI') + ' · нот ' + gameMidiTrack.length;
+  } else {
+    el.textContent = 'Свой файл не загружен — игра берёт мелодию из раздела «Мелодия».';
+  }
+}
+
 function gameMelodyNotes(){
+  /* 1) свой MIDI игры — он главнее */
+  if (gameMidiTrack.length) return gameMidiTrack.slice();
+  /* 2) иначе мелодия из раздела «Мелодия» */
   if (typeof melMelody !== 'undefined' && Array.isArray(melMelody) && melMelody.length){
     return melMelody
       .filter(function(n){ return n && typeof n.midi === 'number' && n.midi > 0; })
@@ -326,7 +404,7 @@ function updateGameMelodyStatus(){
   if (!on) return;
   const notes = gameMelodyNotes();
   if (!notes.length){
-    el.textContent = 'Мелодии пока нет. Загрузи MIDI в разделе «Мелодия» — и каждая новая буква получит следующую ноту по порядку.';
+    el.textContent = 'Мелодии пока нет. Нажми «📂 Загрузить MIDI для игры» — или загрузи MIDI в разделе «Мелодия». Новая буква получит следующую ноту по порядку.';
     return;
   }
   const pos = gameMelodyPos > 0 ? gameMelodyPos : 1;
@@ -334,14 +412,19 @@ function updateGameMelodyStatus(){
   const name = (typeof MEL_NOTE_NAMES !== 'undefined' && typeof midi === 'number')
     ? MEL_NOTE_NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1)
     : '';
-  el.textContent = 'Звук по мелодии из MIDI: нот всего ' + notes.length + ', сейчас звучит ' +
+  const source = gameMidiTrack.length
+    ? 'своему MIDI для игры' + (gameMidiName ? ' («' + gameMidiName + '»)' : '')
+    : 'мелодии из раздела «Мелодия»';
+  el.textContent = 'Звук по ' + source + ': нот всего ' + notes.length + ', сейчас звучит ' +
     Math.min(pos, notes.length) + '-я' + (name ? ' (' + name + ')' : '') + '.';
 }
 
 function loadGameSoundMode(){
   const saved = LS.get('game_sound', 'notes');
   gameSoundMode = GAME_SOUND_MODES.indexOf(saved) >= 0 ? saved : 'notes';
+  gameLoadMidiTrack();
   applyGameSoundModeButtons();
+  updateGameMidiName();
   updateGameMelodyStatus();
 }
 

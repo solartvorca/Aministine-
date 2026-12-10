@@ -224,6 +224,21 @@
 }
 .game-sound-status.show{ display: block; }
 
+/* Свой MIDI только для игры «Угадай Букву» */
+.game-midi-row{ align-items: center; }
+.game-midi-upload{
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.game-midi-name{
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-dim);
+  max-width: 320px;
+  overflow-wrap: anywhere;
+}
+
 .game-controls {
   margin-top: 20px;
   display: flex;
