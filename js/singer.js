@@ -500,6 +500,9 @@ let sgTrackHits = 0;
 let sgTrackErrors = 0;
 let sgTrackFall = 1800;       // сколько летит нота до линии, мс
 let sgTrackLastCur = -1;
+let sgLoopOn = false;         // кнопка «🔁 По кругу»: трек повторяется сам
+let sgLoopRound = 0;          // сколько кругов уже пройдено
+let sgLoopTimer = null;
 
 function sgLoadMode() {
   try {
@@ -655,7 +658,8 @@ function sgUpdateTrackHud() {
     hud.textContent = 'Нот в мелодии: ' + sgNotes.length + ' · режим «Вместе»';
     return;
   }
-  hud.textContent = 'Верно: ' + sgTrackHits + ' из ' + sgTrack.length + ' · промахов: ' + sgTrackErrors;
+  hud.textContent = 'Верно: ' + sgTrackHits + ' из ' + sgTrack.length + ' · промахов: ' + sgTrackErrors +
+    (sgLoopOn ? ' · круг ' + (sgLoopRound + 1) : '');
 }
 
 function sgHighlightTrackStrip() {
@@ -690,6 +694,7 @@ function sgStartTrack() {
     sgRenderKeys();
     if (empty) empty.style.display = 'block';
     sgSay('В мелодии пока нет нот — играть нечего.', 'warn');
+    if (sgLoopOn) { sgLoopOn = false; sgLoopRound = 0; sgUpdateLoopBtn(); }
     sgUpdateRunBtn();
     return;
   }
@@ -775,16 +780,66 @@ function sgFinishTrack() {
   sgTrackDone = true;
   if (sgTrackRAF) { cancelAnimationFrame(sgTrackRAF); sgTrackRAF = null; }
   sgDrawTrack(sgTrackTime);
+  const total = sgTrack.length;
+  /* «По кругу»: считаем этот проход и через короткую паузу начинаем заново */
+  if (sgLoopOn) {
+    sgLoopRound++;
+    sgUpdateTrackHud();
+    sgSay('Круг ' + sgLoopRound + ' готов. В струну: ' + sgTrackHits + ' из ' + total +
+      ' · промахов: ' + sgTrackErrors + '. Мелодия начнётся снова.',
+      sgTrackErrors === 0 ? 'good' : 'info');
+    sgLoopTimer = setTimeout(function () {
+      sgLoopTimer = null;
+      if (sgLoopOn && sgTrackDone) sgStartTrack();
+    }, 900);
+    return;
+  }
   sgUpdateTrackHud();
   sgUpdateRunBtn();
-  const total = sgTrack.length;
   sgSay(sgTrackErrors === 0
     ? 'Вся мелодия в струну! Точно: ' + sgTrackHits + ' из ' + total + ' 🎉'
     : 'Мелодия проиграна. В струну: ' + sgTrackHits + ' из ' + total + ' · промахов: ' + sgTrackErrors + '.',
     sgTrackErrors === 0 ? 'good' : 'info');
 }
 
+/* ===== КНОПКА «ПО КРУГУ» ===== */
+
+function sgUpdateLoopBtn() {
+  const btn = sgEl('sgLoopBtn');
+  if (!btn) return;
+  btn.style.display = sgMode === 'follow' ? '' : 'none';
+  btn.classList.toggle('active', sgLoopOn);
+  btn.textContent = sgLoopOn ? '⏹ Стоп круг' : '🔁 По кругу';
+  btn.title = sgLoopOn ? 'Остановить игру по кругу' : 'Играть мелодию без остановки';
+}
+
+function sgToggleLoop() {
+  if (sgLoopOn) { sgStopLoop('Круг остановлен.'); return; }
+  if (sgMode !== 'follow') {
+    sgMode = 'follow';
+    try { LS.set('singer_mode_v1', 'follow'); } catch (e) {}
+  }
+  sgStop();
+  sgLoopOn = true;
+  sgLoopRound = 0;
+  sgApplyModeUI();
+  sgStartTrack();
+  sgUpdateLoopBtn();
+  sgSay('Мелодия играет по кругу и повторяется сама. Нажми «⏹ Стоп круг», когда закончишь.', 'info');
+}
+
+function sgStopLoop(message) {
+  sgLoopOn = false;
+  sgLoopRound = 0;
+  if (sgLoopTimer) { clearTimeout(sgLoopTimer); sgLoopTimer = null; }
+  sgStop();
+  sgUpdateLoopBtn();
+  sgUpdateTrackHud();
+  if (message) sgSay(message, 'info');
+}
+
 function sgAbortTrack() {
+  if (sgLoopTimer) { clearTimeout(sgLoopTimer); sgLoopTimer = null; }
   sgTrackRunning = false;
   sgTrackDone = false;
   if (sgTrackRAF) { cancelAnimationFrame(sgTrackRAF); sgTrackRAF = null; }
@@ -819,6 +874,7 @@ function sgApplyModeUI() {
   }
   const column = sgEl('sgColumn');
   if (column) column.style.display = 'none';
+  sgUpdateLoopBtn();
   sgUpdateRunBtn();
 }
 
@@ -826,6 +882,9 @@ function sgSetMode(mode) {
   if (mode !== 'follow' && mode !== 'wait') return;
   if (mode === sgMode) return;
   sgStop();
+  sgLoopOn = false;
+  sgLoopRound = 0;
+  if (sgLoopTimer) { clearTimeout(sgLoopTimer); sgLoopTimer = null; }
   sgMode = mode;
   try { LS.set('singer_mode_v1', mode); } catch (e) {}
   sgApplyModeUI();

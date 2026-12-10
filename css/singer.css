@@ -21,6 +21,13 @@
   box-shadow:0 0 18px rgba(255,209,102,0.3);
   font-weight:700;
 }
+.sg-loop-btn.active{
+  background:linear-gradient(180deg, #a8f0b0, #46c46a);
+  color:#0d2413;
+  border-color:rgba(120,230,150,0.65);
+  box-shadow:0 0 18px rgba(90,220,130,0.3);
+  font-weight:700;
+}
 .sg-mode-hint{font-size:0.9rem;opacity:0.75;line-height:1.45;margin:0 0 10px;}
 .sg-hud{text-align:center;font-size:0.95rem;opacity:0.8;margin-bottom:8px;}
 .sg-strip{

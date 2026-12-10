@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="css/game.css?v=20261210-2">
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261207-6">
-<link rel="stylesheet" href="css/singer.css?v=20261206-5">
+<link rel="stylesheet" href="css/singer.css?v=20261210-3">
 </head>
 <body>
 <canvas id="solfVisualizer"></canvas>
@@ -482,6 +482,7 @@
       <div class="sg-modes" role="group" aria-label="Режим разучивания">
         <button type="button" class="sg-mode-btn" data-mode="follow" onclick="sgSetMode('follow')">🎵 Вместе</button>
         <button type="button" class="sg-mode-btn" data-mode="wait" onclick="sgSetMode('wait')">🤝 Жду тебя</button>
+        <button type="button" class="sg-mode-btn sg-loop-btn" id="sgLoopBtn" onclick="sgToggleLoop()" title="Играть мелодию без остановки" style="display:none;">🔁 По кругу</button>
       </div>
       <div class="sg-mode-hint" id="sgModeHint"></div>
       <div class="sg-hud" id="sgHud"></div>
@@ -527,7 +528,7 @@
 <script src="js/game.js?v=20261210-2"></script>
 <script src="js/melody.js?v=20261207-6"></script>
 <script src="js/digits.js?v=20261206-7"></script>
-<script src="js/singer.js?v=20261206-5"></script>
+<script src="js/singer.js?v=20261210-3"></script>
 <script src="js/app.js?v=20261203-5"></script>
 </body>
 </html>
