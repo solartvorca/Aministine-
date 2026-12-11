@@ -957,3 +957,177 @@ function toggleNeuroTable(btn) {
   const open = panel.classList.toggle('open');
   if (btn) btn.textContent = open ? '📖 Скрыть таблицу' : '📖 Таблица Нейро-Кодов';
 }
+
+/* ===== МЕТРОНОМ ИГРЫ =====
+   Ровный счёт под игру: четыре доли в такте, первая — сильная.
+   Звук мягкий: тихий синус без резкого начала, поэтому не мешает нотам букв.
+   Темп настраивается ползунком или кнопкой «В такт» — метроном подстроится
+   под твои нажатия. Значение темпа запоминается в браузере. */
+const GAME_METRO_KEY = 'game_metro_v1';
+const GAME_METRO_MIN = 40;
+const GAME_METRO_MAX = 200;
+const GAME_METRO_BEATS = 4;
+/* Соль 5-й октавы для обычной доли, До 6-й — для сильной: чистая кварта, спокойно для слуха */
+const GAME_METRO_MIDI = 79;
+const GAME_METRO_ACCENT_MIDI = 84;
+
+let gameMetroOn = false;
+let gameMetroBpm = 80;
+let gameMetroTimer = null;
+let gameMetroBeat = 0;
+let gameMetroNextAt = 0;
+let gameMetroTapTimes = [];
+
+function gameMetroLoad(){
+  let bpm = 80;
+  try {
+    const saved = JSON.parse(LS.get(GAME_METRO_KEY, '') || '{}');
+    if (saved && typeof saved.bpm === 'number') bpm = saved.bpm;
+  } catch (e) {}
+  gameMetroBpm = Math.min(GAME_METRO_MAX, Math.max(GAME_METRO_MIN, Math.round(bpm)));
+  gameMetroOn = false; /* звук включается только по нажатию — так требуют браузеры */
+  gameMetroUpdateUI();
+}
+
+function gameMetroSave(){
+  LS.set(GAME_METRO_KEY, JSON.stringify({ bpm: gameMetroBpm }));
+}
+
+function gameMetroHighlightBeat(){
+  const box = document.getElementById('gameMetroBeats');
+  if (!box) return;
+  const dots = box.children;
+  for (let i = 0; i < dots.length; i++){
+    const on = gameMetroOn && gameMetroBeat === i + 1;
+    dots[i].className = on ? (i === 0 ? 'on accent' : 'on') : '';
+  }
+}
+
+function gameMetroUpdateUI(){
+  const btn = document.getElementById('gameMetroBtn');
+  if (btn){
+    btn.classList.toggle('active', gameMetroOn);
+    btn.textContent = gameMetroOn ? '⏹ Стоп' : '▶️ Включить';
+  }
+  const range = document.getElementById('gameMetroRange');
+  if (range && String(range.value) !== String(gameMetroBpm)) range.value = gameMetroBpm;
+  const label = document.getElementById('gameMetroBpm');
+  if (label) label.textContent = gameMetroBpm;
+  gameMetroHighlightBeat();
+}
+
+/* Мягкий удар: короткий синус с плавным началом и затуханием */
+function gameMetroSound(accent){
+  initAudioEngine();
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  const beatSec = 60 / gameMetroBpm;
+  const length = Math.min(0.26, Math.max(0.06, beatSec * 0.7));
+  const freq = midiToFreq(accent ? GAME_METRO_ACCENT_MIDI : GAME_METRO_MIDI);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(accent ? 0.1 : 0.065, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + length);
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(2400, now);
+
+  const osc = audioCtx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = 'sine';
+  osc2.frequency.setValueAtTime(freq * 2, now);
+  gain2.gain.setValueAtTime(0.1, now);
+
+  osc.connect(gain);
+  osc2.connect(gain2);
+  gain2.connect(gain);
+  gain.connect(filter);
+  filter.connect(analyserNode || audioCtx.destination);
+
+  osc.start(now);
+  osc2.start(now);
+  osc.stop(now + length + 0.05);
+  osc2.stop(now + length + 0.05);
+  setTimeout(function(){
+    try { osc.disconnect(); osc2.disconnect(); gain2.disconnect(); gain.disconnect(); filter.disconnect(); } catch (e) {}
+  }, (length + 0.4) * 1000);
+}
+
+function gameMetroStep(){
+  if (!gameMetroOn) return;
+  gameMetroBeat = (gameMetroBeat % GAME_METRO_BEATS) + 1;
+  gameMetroSound(gameMetroBeat === 1);
+  gameMetroHighlightBeat();
+  gameMetroNextAt += 60000 / gameMetroBpm;
+  const delay = Math.max(0, gameMetroNextAt - performance.now());
+  gameMetroTimer = setTimeout(gameMetroStep, delay);
+}
+
+function startGameMetronome(){
+  if (gameMetroOn) return;
+  gameMetroOn = true;
+  gameMetroBeat = 0;
+  gameMetroNextAt = performance.now();
+  gameMetroUpdateUI();
+  gameMetroStep();
+}
+
+function stopGameMetronome(){
+  if (gameMetroTimer){
+    clearTimeout(gameMetroTimer);
+    gameMetroTimer = null;
+  }
+  if (!gameMetroOn && gameMetroBeat === 0) return;
+  gameMetroOn = false;
+  gameMetroBeat = 0;
+  gameMetroTapTimes = [];
+  gameMetroUpdateUI();
+}
+
+function toggleGameMetronome(){
+  if (gameMetroOn) stopGameMetronome();
+  else startGameMetronome();
+}
+
+function setGameMetronomeTempo(value){
+  const v = Math.round(Number(value));
+  if (!isFinite(v)) return;
+  const bpm = Math.min(GAME_METRO_MAX, Math.max(GAME_METRO_MIN, v));
+  if (bpm === gameMetroBpm){ gameMetroUpdateUI(); return; }
+  gameMetroBpm = bpm;
+  gameMetroSave();
+  gameMetroUpdateUI();
+  if (gameMetroOn){
+    /* не ждём старый удар — считаем заново от нового темпа */
+    if (gameMetroTimer) clearTimeout(gameMetroTimer);
+    gameMetroNextAt = performance.now();
+    gameMetroTimer = setTimeout(gameMetroStep, 60000 / gameMetroBpm);
+  }
+}
+
+/* «В такт»: два-четыре нажатия подряд задают темп */
+function gameMetroTap(){
+  const now = performance.now();
+  gameMetroTapTimes = gameMetroTapTimes.filter(function(t){ return now - t < 3000; });
+  gameMetroTapTimes.push(now);
+  if (gameMetroTapTimes.length < 2){
+    if (!gameMetroOn) gameMetroSound(true);
+    return;
+  }
+  let sum = 0;
+  for (let i = 1; i < gameMetroTapTimes.length; i++){
+    sum += gameMetroTapTimes[i] - gameMetroTapTimes[i - 1];
+  }
+  const avg = sum / (gameMetroTapTimes.length - 1);
+  if (avg < 200) return; /* слишком часто — это не темп */
+  setGameMetronomeTempo(Math.round(60000 / avg));
+}
+
+gameMetroLoad();

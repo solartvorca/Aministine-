@@ -40,6 +40,8 @@ function switchApp(app){
   } else if(typeof stopBreathing==='function'){
     stopBreathing();
   }
+  /* Метроном игры не стучит, когда страница игры закрыта */
+  if(app!=='game' && typeof stopGameMetronome==='function') stopGameMetronome();
   /* Мелодия: при уходе со страницы останавливаем проигрывание */
   if(app!=='melody' && typeof melStop==='function') melStop();
   if(app==='digits' && typeof dtInit==='function') dtInit();
