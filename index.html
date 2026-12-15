@@ -224,7 +224,23 @@
           <span class="game-metro-bpm" id="gameMetroBpm">80</span>
         </label>
         <button class="sound-mode-chip" onclick="gameMetroTap()" title="Нажимай в такт — метроном подстроится под твой темп">👆 В такт</button>
-        <span class="game-metro-beats" id="gameMetroBeats" title="Доли такта: первая — сильная"><i></i><i></i><i></i><i></i></span>
+        <label class="game-metro-field" title="Как звучит удар метронома">
+          <span>Звук</span>
+          <select id="gameMetroSound" onchange="setGameMetronomeSound(this.value)">
+            <option value="soft">Мягкий</option>
+            <option value="click">Щелчок</option>
+            <option value="wood">Деревянный</option>
+            <option value="bell">Колокольчик</option>
+          </select>
+        </label>
+        <label class="game-metro-field" title="Выделять первую долю такта или оставить все доли ровными">
+          <span>Выделение</span>
+          <select id="gameMetroAccent" onchange="setGameMetronomeAccent(this.value)">
+            <option value="first">Первая доля</option>
+            <option value="none">Без выделения</option>
+          </select>
+        </label>
+        <span class="game-metro-beats" id="gameMetroBeats" title="Доли такта: первая — выделена"><i></i><i></i><i></i><i></i></span>
       </div>
 
       <div class="game-mode-row">
@@ -539,7 +555,7 @@
 <script src="js/vechnoe.js?v=20261203-5"></script>
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
-<script src="js/game.js?v=20261211-1"></script>
+<script src="js/game.js?v=20261215-3"></script>
 <script src="js/melody.js?v=20261215-2"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261210-3"></script>

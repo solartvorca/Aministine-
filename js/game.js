@@ -959,38 +959,54 @@ function toggleNeuroTable(btn) {
 }
 
 /* ===== МЕТРОНОМ ИГРЫ =====
-   Ровный счёт под игру: четыре доли в такте, первая — сильная.
-   Звук мягкий: тихий синус без резкого начала, поэтому не мешает нотам букв.
+   Ровный счёт под игру: четыре доли в такте.
+   Звук выбирается: мягкий, щелчок, деревянный или колокольчик.
+   Первую долю можно выделять (выше и громче) или оставить все доли ровными.
    Темп настраивается ползунком или кнопкой «В такт» — метроном подстроится
-   под твои нажатия. Значение темпа запоминается в браузере. */
+   под твои нажатия. Темп, звук и выделение запоминаются в браузере. */
 const GAME_METRO_KEY = 'game_metro_v1';
 const GAME_METRO_MIN = 40;
 const GAME_METRO_MAX = 200;
 const GAME_METRO_BEATS = 4;
+/* Виды звука метронома */
+const GAME_METRO_SOUNDS = ['soft', 'click', 'wood', 'bell'];
 /* Соль 5-й октавы для обычной доли, До 6-й — для сильной: чистая кварта, спокойно для слуха */
 const GAME_METRO_MIDI = 79;
 const GAME_METRO_ACCENT_MIDI = 84;
 
 let gameMetroOn = false;
 let gameMetroBpm = 80;
+let gameMetroSoundType = 'soft';
+let gameMetroAccent = 'first'; /* 'first' — выделять первую долю, 'none' — без выделения */
 let gameMetroTimer = null;
 let gameMetroBeat = 0;
 let gameMetroNextAt = 0;
 let gameMetroTapTimes = [];
 
+function gameMetroAccentOn(){
+  return gameMetroAccent !== 'none';
+}
+
+function gameMetroIsAccent(beat){
+  return gameMetroAccentOn() && beat === 1;
+}
+
 function gameMetroLoad(){
-  let bpm = 80;
+  let saved = {};
   try {
-    const saved = JSON.parse(LS.get(GAME_METRO_KEY, '') || '{}');
-    if (saved && typeof saved.bpm === 'number') bpm = saved.bpm;
+    saved = JSON.parse(LS.get(GAME_METRO_KEY, '') || '{}') || {};
   } catch (e) {}
+  let bpm = 80;
+  if (typeof saved.bpm === 'number') bpm = saved.bpm;
   gameMetroBpm = Math.min(GAME_METRO_MAX, Math.max(GAME_METRO_MIN, Math.round(bpm)));
+  if (GAME_METRO_SOUNDS.indexOf(saved.sound) >= 0) gameMetroSoundType = saved.sound;
+  if (saved.accent === 'first' || saved.accent === 'none') gameMetroAccent = saved.accent;
   gameMetroOn = false; /* звук включается только по нажатию — так требуют браузеры */
   gameMetroUpdateUI();
 }
 
 function gameMetroSave(){
-  LS.set(GAME_METRO_KEY, JSON.stringify({ bpm: gameMetroBpm }));
+  LS.set(GAME_METRO_KEY, JSON.stringify({ bpm: gameMetroBpm, sound: gameMetroSoundType, accent: gameMetroAccent }));
 }
 
 function gameMetroHighlightBeat(){
@@ -999,7 +1015,7 @@ function gameMetroHighlightBeat(){
   const dots = box.children;
   for (let i = 0; i < dots.length; i++){
     const on = gameMetroOn && gameMetroBeat === i + 1;
-    dots[i].className = on ? (i === 0 ? 'on accent' : 'on') : '';
+    dots[i].className = on ? (i === 0 && gameMetroAccentOn() ? 'on accent' : 'on') : '';
   }
 }
 
@@ -1013,57 +1029,123 @@ function gameMetroUpdateUI(){
   if (range && String(range.value) !== String(gameMetroBpm)) range.value = gameMetroBpm;
   const label = document.getElementById('gameMetroBpm');
   if (label) label.textContent = gameMetroBpm;
+  const soundSel = document.getElementById('gameMetroSound');
+  if (soundSel && soundSel.value !== gameMetroSoundType) soundSel.value = gameMetroSoundType;
+  const accentSel = document.getElementById('gameMetroAccent');
+  if (accentSel && accentSel.value !== gameMetroAccent) accentSel.value = gameMetroAccent;
+  const beats = document.getElementById('gameMetroBeats');
+  if (beats) beats.title = gameMetroAccentOn() ? 'Доли такта: первая — выделена' : 'Доли такта: без выделения';
   gameMetroHighlightBeat();
 }
 
-/* Мягкий удар: короткий синус с плавным началом и затуханием */
+/* Удар метронома. Вид звука берётся из gameMetroSoundType:
+   soft — мягкий синус, click — щелчок, wood — деревянный стук, bell — колокольчик.
+   accent — выделенный удар (выше и громче). */
 function gameMetroSound(accent){
   initAudioEngine();
   if (!audioCtx) return;
   if (audioCtx.state === 'suspended') audioCtx.resume();
   const now = audioCtx.currentTime;
   const beatSec = 60 / gameMetroBpm;
-  const length = Math.min(0.26, Math.max(0.06, beatSec * 0.7));
-  const freq = midiToFreq(accent ? GAME_METRO_ACCENT_MIDI : GAME_METRO_MIDI);
-
+  const type = gameMetroSoundType;
   const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(accent ? 0.1 : 0.065, now + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0008, now + length);
-
   const filter = audioCtx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(2400, now);
+  const nodes = [];
+  let length = Math.min(0.26, Math.max(0.06, beatSec * 0.7));
 
-  const osc = audioCtx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(freq, now);
+  if (type === 'click'){
+    /* Короткий щелчок, как у механического метронома */
+    length = 0.05;
+    const freq = accent ? 2100 : 1400;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(accent ? 0.15 : 0.1, now + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + length);
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(400, now);
+    const osc = audioCtx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.55, now + length);
+    osc.connect(gain);
+    nodes.push(osc);
+  } else if (type === 'wood'){
+    /* Деревянный «тук»: короткий звук с падением высоты */
+    length = 0.11;
+    const freq = accent ? 1000 : 720;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(accent ? 0.16 : 0.11, now + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0006, now + length);
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(accent ? 1500 : 1100, now);
+    filter.Q.setValueAtTime(1.2, now);
+    const osc = audioCtx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.6, now + length);
+    osc.connect(gain);
+    nodes.push(osc);
+  } else if (type === 'bell'){
+    /* Колокольчик: недолгий звон с обертонами */
+    length = Math.min(0.42, Math.max(0.2, beatSec * 0.85));
+    const freq = midiToFreq(accent ? GAME_METRO_ACCENT_MIDI : GAME_METRO_MIDI);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(accent ? 0.09 : 0.06, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + length);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(4200, now);
+    const ratios = [1, 2.76, 5.4];
+    const peaks = [1, 0.35, 0.15];
+    for (let i = 0; i < ratios.length; i++){
+      const osc = audioCtx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * ratios[i], now);
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(peaks[i], now);
+      osc.connect(g);
+      g.connect(gain);
+      nodes.push(osc, g);
+    }
+  } else {
+    /* Мягкий синус — прежний звук по умолчанию */
+    length = Math.min(0.26, Math.max(0.06, beatSec * 0.7));
+    const freq = midiToFreq(accent ? GAME_METRO_ACCENT_MIDI : GAME_METRO_MIDI);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(accent ? 0.1 : 0.065, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + length);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2400, now);
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    const osc2 = audioCtx.createOscillator();
+    const gain2 = audioCtx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, now);
+    gain2.gain.setValueAtTime(0.1, now);
+    osc.connect(gain);
+    osc2.connect(gain2);
+    gain2.connect(gain);
+    nodes.push(osc, osc2, gain2);
+  }
 
-  const osc2 = audioCtx.createOscillator();
-  const gain2 = audioCtx.createGain();
-  osc2.type = 'sine';
-  osc2.frequency.setValueAtTime(freq * 2, now);
-  gain2.gain.setValueAtTime(0.1, now);
-
-  osc.connect(gain);
-  osc2.connect(gain2);
-  gain2.connect(gain);
   gain.connect(filter);
   filter.connect(analyserNode || audioCtx.destination);
-
-  osc.start(now);
-  osc2.start(now);
-  osc.stop(now + length + 0.05);
-  osc2.stop(now + length + 0.05);
+  for (let i = 0; i < nodes.length; i++){
+    if (nodes[i].start){
+      nodes[i].start(now);
+      nodes[i].stop(now + length + 0.05);
+    }
+  }
   setTimeout(function(){
-    try { osc.disconnect(); osc2.disconnect(); gain2.disconnect(); gain.disconnect(); filter.disconnect(); } catch (e) {}
+    for (let i = 0; i < nodes.length; i++){ try { nodes[i].disconnect(); } catch (e) {} }
+    try { gain.disconnect(); filter.disconnect(); } catch (e) {}
   }, (length + 0.4) * 1000);
 }
 
 function gameMetroStep(){
   if (!gameMetroOn) return;
   gameMetroBeat = (gameMetroBeat % GAME_METRO_BEATS) + 1;
-  gameMetroSound(gameMetroBeat === 1);
+  gameMetroSound(gameMetroIsAccent(gameMetroBeat));
   gameMetroHighlightBeat();
   gameMetroNextAt += 60000 / gameMetroBpm;
   const delay = Math.max(0, gameMetroNextAt - performance.now());
@@ -1112,13 +1194,35 @@ function setGameMetronomeTempo(value){
   }
 }
 
+/* Проиграть образец звука, чтобы было слышно, что выбрано */
+function gameMetroPreview(){
+  if (gameMetroOn) return; /* во время игры новый звук прозвучит на следующей доле */
+  gameMetroSound(gameMetroIsAccent(1));
+}
+
+function setGameMetronomeSound(value){
+  if (GAME_METRO_SOUNDS.indexOf(value) < 0) return;
+  gameMetroSoundType = value;
+  gameMetroSave();
+  gameMetroUpdateUI();
+  gameMetroPreview();
+}
+
+function setGameMetronomeAccent(value){
+  if (value !== 'first' && value !== 'none') return;
+  gameMetroAccent = value;
+  gameMetroSave();
+  gameMetroUpdateUI();
+  gameMetroPreview();
+}
+
 /* «В такт»: два-четыре нажатия подряд задают темп */
 function gameMetroTap(){
   const now = performance.now();
   gameMetroTapTimes = gameMetroTapTimes.filter(function(t){ return now - t < 3000; });
   gameMetroTapTimes.push(now);
   if (gameMetroTapTimes.length < 2){
-    if (!gameMetroOn) gameMetroSound(true);
+    if (!gameMetroOn) gameMetroSound(gameMetroIsAccent(1));
     return;
   }
   let sum = 0;

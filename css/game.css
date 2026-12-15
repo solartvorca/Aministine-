@@ -278,6 +278,25 @@
   color: var(--accent);
   font-weight: 700;
 }
+.game-metro-field{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+  font-weight: 600;
+  user-select: none;
+}
+.game-metro-field select{
+  width: auto;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  color: var(--text-plain);
+  font-size: 13px;
+  margin: 0;
+}
 .game-metro-beats{
   display: inline-flex;
   align-items: center;
