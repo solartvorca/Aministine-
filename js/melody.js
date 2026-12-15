@@ -40,6 +40,7 @@ const MEL_ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
 let melBPM = 100;
 let melSoundMode = 'soft';      // 'soft' — мягкий звук, 'piano' — как пианино
+let melChordSound = true;        // true — аккорды звучат, false — только мелодия
 let melKey = 0;                 // 0 = До
 let melMode = 'major';
 let melMelody = [];             // { step, midi, syllable }
@@ -84,6 +85,7 @@ function melLoadState() {
         if (typeof s.key === 'number') melKey = ((s.key % 12) + 12) % 12;
         if (s.mode && MEL_MODES[s.mode]) melMode = s.mode;
         if (s.soundMode === 'piano' || s.soundMode === 'soft') melSoundMode = s.soundMode;
+        if (typeof s.chordSound === 'boolean') melChordSound = s.chordSound;
         if (Array.isArray(s.melody)) {
           melMelody = s.melody.filter(function (n) {
             return n && typeof n.step === 'number' && typeof n.midi === 'number';
@@ -300,6 +302,8 @@ function melFillSelects() {
   }
   const soundSel = document.getElementById('melSoundMode');
   if (soundSel) soundSel.value = melSoundMode;
+  const chordSel = document.getElementById('melChordSound');
+  if (chordSel) chordSel.value = melChordSound ? 'on' : 'off';
 }
 
 /* Режим звучания нот: мягкий или как пианино */
@@ -313,6 +317,18 @@ function melSetSoundMode(mode) {
     ? 'Звук: пианино. Ноты звучат как на фортепиано.'
     : 'Звук: мягкий.';
   melTone(60, 0.9, 0.16);
+}
+
+/* Звук аккордов: включён или только мелодия по нотам */
+function melSetChordSound(val) {
+  melChordSound = val === 'on';
+  const sel = document.getElementById('melChordSound');
+  if (sel) sel.value = melChordSound ? 'on' : 'off';
+  melSaveState();
+  const st = document.getElementById('melStatus');
+  if (st) st.textContent = melChordSound
+    ? 'Звук аккордов включён.'
+    : 'Звук аккордов выключен. Играет только мелодия по нотам.';
 }
 
 function melRenderAll() {
@@ -1090,7 +1106,7 @@ let melTextHistoryTimer = null;
 function melSnapshot() {
   const ta = document.getElementById('melTextInput');
   return {
-    bpm: melBPM, soundMode: melSoundMode, key: melKey, mode: melMode, steps: melSteps,
+    bpm: melBPM, soundMode: melSoundMode, chordSound: melChordSound, key: melKey, mode: melMode, steps: melSteps,
     melody: (melMelody || []).map(function (n) {
       return { step: n.step | 0, midi: n.midi | 0, syllable: String(n.syllable || ''), len: (n.len || 1) | 0 };
     }),
@@ -1106,7 +1122,7 @@ function melSnapshot() {
 
 function melPersistState() {
   LS.set('melody_state_v1', JSON.stringify({
-    bpm: melBPM, soundMode: melSoundMode, key: melKey, mode: melMode, steps: melSteps,
+    bpm: melBPM, soundMode: melSoundMode, chordSound: melChordSound, key: melKey, mode: melMode, steps: melSteps,
     melody: melMelody, chords: melChords, bars: melBars,
     loop: melLoop, loopFrom: melLoopFrom, loopTo: melLoopTo,
     text: (document.getElementById('melTextInput') || {}).value || ''
@@ -1121,6 +1137,7 @@ function melApplySnapshot(s) {
     if (typeof s.key === 'number') melKey = ((s.key % 12) + 12) % 12;
     if (s.mode && MEL_MODES[s.mode]) melMode = s.mode;
     if (s.soundMode === 'piano' || s.soundMode === 'soft') melSoundMode = s.soundMode;
+        if (typeof s.chordSound === 'boolean') melChordSound = s.chordSound;
     if (Array.isArray(s.melody)) {
       melMelody = s.melody.filter(function (n) {
         return n && typeof n.step === 'number' && typeof n.midi === 'number';
@@ -1924,7 +1941,7 @@ function melPlayStep(step, stepSec) {
   melMelody.forEach(function (n) {
     if (n.step === step) melTone(n.midi, Math.max(0.18, stepSec * 0.95 * (n.len || 1)), 0.18);
   });
-  if (step % MEL_BEATS === 0) {
+  if (melChordSound && step % MEL_BEATS === 0) {
     const info = melChordInfo(melChords[Math.floor(step / MEL_BEATS) % melBars]);
     if (info) {
       melChordMidis(info).forEach(function (midi) {

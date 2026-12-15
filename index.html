@@ -398,6 +398,7 @@
         <label class="mel-field">Тональность <select id="melKey" onchange="melSetKey(this.value)"></select></label>
         <label class="mel-field">Лад <select id="melMode" onchange="melSetMode(this.value)"></select></label>
         <label class="mel-field">Звук <select id="melSoundMode" onchange="melSetSoundMode(this.value)"><option value="soft">Мягкий</option><option value="piano">Пианино</option></select></label>
+        <label class="mel-field">Аккорды <select id="melChordSound" onchange="melSetChordSound(this.value)"><option value="on">Звучат</option><option value="off">Только мелодия</option></select></label>
       </div>
       <div class="mel-transport">
         <button class="btn-secondary" id="melUndoBtn" onclick="melUndo()" disabled title="Вернуть предыдущее изменение">↩️ Вернуть назад</button>
@@ -539,7 +540,7 @@
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261211-1"></script>
-<script src="js/melody.js?v=20261215-1"></script>
+<script src="js/melody.js?v=20261215-2"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261210-3"></script>
 <script src="js/app.js?v=20261203-5"></script>
