@@ -39,6 +39,7 @@ const MEL_MODES = {
 const MEL_ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 
 let melBPM = 100;
+let melSoundMode = 'soft';      // 'soft' — мягкий звук, 'piano' — как пианино
 let melKey = 0;                 // 0 = До
 let melMode = 'major';
 let melMelody = [];             // { step, midi, syllable }
@@ -82,6 +83,7 @@ function melLoadState() {
         if (typeof s.bpm === 'number') melBPM = Math.min(220, Math.max(40, s.bpm));
         if (typeof s.key === 'number') melKey = ((s.key % 12) + 12) % 12;
         if (s.mode && MEL_MODES[s.mode]) melMode = s.mode;
+        if (s.soundMode === 'piano' || s.soundMode === 'soft') melSoundMode = s.soundMode;
         if (Array.isArray(s.melody)) {
           melMelody = s.melody.filter(function (n) {
             return n && typeof n.step === 'number' && typeof n.midi === 'number';
@@ -296,6 +298,19 @@ function melFillSelects() {
     });
     modeSel.value = melMode;
   }
+  const soundSel = document.getElementById('melSoundMode');
+  if (soundSel) soundSel.value = melSoundMode;
+}
+
+/* Режим звучания нот: мягкий или как пианино */
+function melSetSoundMode(mode) {
+  melSoundMode = mode === 'piano' ? 'piano' : 'soft';
+  melSaveState();
+  const st = document.getElementById('melStatus');
+  if (st) st.textContent = melSoundMode === 'piano'
+    ? 'Звук: пианино. Ноты звучат как на фортепиано.'
+    : 'Звук: мягкий.';
+  melTone(60, 0.9, 0.16);
 }
 
 function melRenderAll() {
@@ -1073,7 +1088,7 @@ let melTextHistoryTimer = null;
 function melSnapshot() {
   const ta = document.getElementById('melTextInput');
   return {
-    bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
+    bpm: melBPM, soundMode: melSoundMode, key: melKey, mode: melMode, steps: melSteps,
     melody: (melMelody || []).map(function (n) {
       return { step: n.step | 0, midi: n.midi | 0, syllable: String(n.syllable || ''), len: (n.len || 1) | 0 };
     }),
@@ -1089,7 +1104,7 @@ function melSnapshot() {
 
 function melPersistState() {
   LS.set('melody_state_v1', JSON.stringify({
-    bpm: melBPM, key: melKey, mode: melMode, steps: melSteps,
+    bpm: melBPM, soundMode: melSoundMode, key: melKey, mode: melMode, steps: melSteps,
     melody: melMelody, chords: melChords, bars: melBars,
     loop: melLoop, loopFrom: melLoopFrom, loopTo: melLoopTo,
     text: (document.getElementById('melTextInput') || {}).value || ''
@@ -1103,6 +1118,7 @@ function melApplySnapshot(s) {
     if (typeof s.bpm === 'number') melBPM = Math.min(220, Math.max(40, s.bpm));
     if (typeof s.key === 'number') melKey = ((s.key % 12) + 12) % 12;
     if (s.mode && MEL_MODES[s.mode]) melMode = s.mode;
+    if (s.soundMode === 'piano' || s.soundMode === 'soft') melSoundMode = s.soundMode;
     if (Array.isArray(s.melody)) {
       melMelody = s.melody.filter(function (n) {
         return n && typeof n.step === 'number' && typeof n.midi === 'number';
@@ -1781,11 +1797,62 @@ function melSylAssignTo(note, idx) {
 
 /* ===== ЗВУК ===== */
 
+/* Звук пианино: несколько обертонов с чуть растянутой настройкой,
+   короткая атака молоточка и затухание, как у струны. */
+function melPianoTone(midi, durSec, vol) {
+  const length = Math.max(0.22, durSec || 0.6);
+  const now = audioCtx.currentTime;
+  const f0 = midiToFreq(midi);
+  const level = vol || 0.15;
+  const out = audioCtx.createGain();
+  out.gain.setValueAtTime(1, now);
+  out.gain.setValueAtTime(1, now + length);
+  out.gain.exponentialRampToValueAtTime(0.0008, now + length + 0.14);
+  out.connect(analyserNode);
+  const lp = audioCtx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(Math.min(6500, f0 * 10 + 2200), now);
+  lp.Q.setValueAtTime(0.5, now);
+  lp.connect(out);
+  const partials = [
+    { m: 1, g: 1.00, d: 1.20 },
+    { m: 2, g: 0.44, d: 0.85 },
+    { m: 3, g: 0.22, d: 0.58 },
+    { m: 4, g: 0.12, d: 0.42 },
+    { m: 5, g: 0.065, d: 0.32 },
+    { m: 6, g: 0.035, d: 0.25 }
+  ];
+  const nodes = [];
+  partials.forEach(function (p, i) {
+    const tryFreq = f0 * p.m * (1 + 0.00035 * i * i);
+    if (tryFreq > 12000) return;
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(tryFreq, now);
+    const g = audioCtx.createGain();
+    const decay = Math.max(0.1, length * p.d);
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(level * p.g * 0.6, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.012 + decay);
+    osc.connect(g);
+    g.connect(lp);
+    osc.start(now);
+    osc.stop(now + decay + 0.2);
+    nodes.push(osc, g);
+  });
+  nodes.push(lp, out);
+  setTimeout(function () {
+    nodes.forEach(function (n) { try { n.disconnect(); } catch (e) {} });
+  }, (length + 0.7) * 1000);
+  if (window.__vizHold) window.__vizHold(length * 1000 + 200);
+}
+
 function melTone(midi, durSec, vol, type) {
   if (!midi) return;
   try { initAudioEngine(); } catch (e) { return; }
   if (!audioCtx) return;
   if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (melSoundMode === 'piano') { melPianoTone(midi, durSec, vol); return; }
   const length = durSec || 0.6;
   const now = audioCtx.currentTime;
   const gain = audioCtx.createGain();
