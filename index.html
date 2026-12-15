@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="css/digits.css?v=20261206-3">
 <link rel="stylesheet" href="css/melody.css?v=20261215-1">
 <link rel="stylesheet" href="css/singer.css?v=20261210-3">
+<link rel="stylesheet" href="css/figures.css?v=20261215-2">
 </head>
 <body>
 <canvas id="solfVisualizer"></canvas>
@@ -47,6 +48,7 @@
     <button id="navDigits" onclick="switchApp('digits')">🔢 Строки и Цифры</button>
     <button id="navMelody" onclick="switchApp('melody')">🎼 Мелодия</button>
     <button id="navSinger" onclick="switchApp('singer')">🎹 Слоги на нотах</button>
+    <button id="navFigures" onclick="switchApp('figures')">🔣 Буквы в фигуры</button>
   </div>
 
   <!-- VECHNOE -->
@@ -324,6 +326,41 @@
     </div>
   </div>
 
+  <!-- FIGURES: буквы превращаются в фигуры с числами -->
+  <div id="appFigures">
+    <h1 class="gradient-text">🔣 Буквы в фигуры</h1>
+    <p class="hint" style="text-align:center;">Отдельный режим: нажимай буквы алфавита или пиши текст — под полем вместо каждой буквы в ряд встанет её фигура с числом. Число берётся по таблице перевода букв в числа, форма и цвет — по таблице Нейро-Кодов, как в игре «Угадай Букву». Форму и цвет можно выбрать свои.</p>
+    <div class="panel fg-panel">
+      <div class="fg-controls-row">
+        <label class="fg-field" title="Какой формы будут фигуры">Форма
+          <select id="fgShape" onchange="fgSetShape(this.value)">
+            <option value="table">Как в таблице</option>
+            <option value="circle">Круг</option>
+            <option value="square">Квадрат</option>
+            <option value="triangle">Треугольник</option>
+            <option value="diamond">Ромб</option>
+          </select>
+        </label>
+        <label class="fg-field" title="Каким цветом будут фигуры">Цвет
+          <select id="fgColor" onchange="fgSetColor(this.value)">
+            <option value="table">Как в таблице</option>
+            <option value="custom">Свой цвет</option>
+          </select>
+        </label>
+        <input type="color" id="fgColorPick" class="fg-color-pick" value="#ef6067" oninput="fgSetCustomColor(this.value)" title="Выбрать свой цвет фигур">
+        <button class="btn-secondary" onclick="fgBackspace()" title="Убрать последнюю букву">⌫ Стереть</button>
+        <button class="btn-secondary" onclick="fgClear()">🗑 Очистить</button>
+      </div>
+
+      <textarea id="fgInput" class="fg-input" rows="3" placeholder="Нажми буквы алфавита ниже или напиши текст здесь..." oninput="fgRender();fgSave();"></textarea>
+
+      <div class="fg-output" id="fgOutput"></div>
+
+      <div class="fg-alphabet" id="fgAlphabet"></div>
+      <div class="fg-status" id="fgStatus"></div>
+    </div>
+  </div>
+
   <!-- DIGITS: одна строка текста и цифры букв -->
   <div id="appDigits">
     <h1 class="gradient-text">🔢 Строки и Цифры</h1>
@@ -549,13 +586,14 @@
   <div class="combinations-list" id="combinationsList"></div>
   <div class="modal-footer"><button class="btn-secondary btn-modal" onclick="closeValueModal()">Отмена</button><button class="btn-primary btn-modal" onclick="applySelectedCombination()">Применить</button></div>
 </div></div>
-<script src="js/core.js?v=20261205-1"></script>
+<script src="js/core.js?v=20261215-1"></script>
 <script src="js/audio.js?v=20261203-5"></script>
 <script src="js/storage.js?v=20261203-5"></script>
 <script src="js/vechnoe.js?v=20261203-5"></script>
 <script src="js/combinator.js?v=20261203-5"></script>
 <script src="js/rhymes.js?v=20261206-1"></script>
 <script src="js/game.js?v=20261215-3"></script>
+<script src="js/figures.js?v=20261215-1"></script>
 <script src="js/melody.js?v=20261215-2"></script>
 <script src="js/digits.js?v=20261206-7"></script>
 <script src="js/singer.js?v=20261210-3"></script>
