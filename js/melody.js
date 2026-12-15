@@ -305,6 +305,8 @@ function melFillSelects() {
 /* Режим звучания нот: мягкий или как пианино */
 function melSetSoundMode(mode) {
   melSoundMode = mode === 'piano' ? 'piano' : 'soft';
+  const sel = document.getElementById('melSoundMode');
+  if (sel) sel.value = melSoundMode;
   melSaveState();
   const st = document.getElementById('melStatus');
   if (st) st.textContent = melSoundMode === 'piano'
